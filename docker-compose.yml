@@ -1,0 +1,380 @@
+# OpenAgri: all services, with fixed internal names and ports.
+#
+# Values come from .env (written by `python3 openagri.py setup`; see .env.example). Anything written as
+# ${NAME:-default} can be changed by adding NAME=value to .env. The services talk to each other on the
+# private Docker network by name; only the dashboard and the GateKeeper are reachable from outside, through
+# compose.localhost.yml (published ports) or compose.https.yml (Traefik with certificates).
+#
+# Core services (always on): gatekeeper, farmcalendar, userdashboard, and their databases.
+# Optional services, chosen with SERVICES in .env (profiles): weather, pdm, irrigation, reporting.
+
+services:
+
+  # ---------------------------------------------------------------- GateKeeper: accounts, sign-in, API gateway
+  gatekeeper_db:
+    image: mysql:8.0
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: gatekeeper
+      MYSQL_USER: openagri
+      MYSQL_PASSWORD: ${GATEKEEPER_DB_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${GATEKEEPER_DB_PASSWORD}
+    command:
+      - --innodb_buffer_pool_size=128M
+      - --innodb_log_file_size=64M
+      - --max_connections=25
+      - --table_open_cache=200
+      - --tmp_table_size=16M
+      - --max_heap_table_size=16M
+      - --performance_schema=OFF
+      - --skip-name-resolve
+      - --default-authentication-plugin=mysql_native_password
+    healthcheck:
+      # Over TCP: MySQL answers on its socket a while before it accepts connections from other containers.
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    volumes:
+      - gatekeeper_db_data:/var/lib/mysql
+
+  gatekeeper:
+    image: ghcr.io/openagri-eu/openagri-gatekeeper:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    depends_on:
+      gatekeeper_db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: mysql://openagri:${GATEKEEPER_DB_PASSWORD}@gatekeeper_db:3306/gatekeeper
+      DJANGO_SECRET_KEY: ${GATEKEEPER_SECRET_KEY}
+      DJANGO_DEBUG: "false"
+      APP_HOST: 0.0.0.0
+      APP_PORT: "8001"
+      # The person's account, created at first start.
+      SUPERUSER_USERNAME: ${ADMIN_USERNAME}
+      SUPERUSER_EMAIL: ${ADMIN_EMAIL:-}
+      SUPERUSER_PASSWORD: ${ADMIN_PASSWORD}
+      # The account the other services use to register their endpoints.
+      SERVICE_ACCOUNT_USERNAME: ${SERVICES_USERNAME:-openagri_services}
+      SERVICE_ACCOUNT_PASSWORD: ${SERVICES_PASSWORD}
+      JWT_SIGNING_KEY: ${JWT_SIGNING_KEY}
+      INTERNAL_GK_URL: http://gatekeeper:8001/
+      FARM_CALENDAR_API: http://farmcalendar:8002/api/
+      FARM_CALENDAR_POST_AUTH: ${PUBLIC_DASHBOARD_URL:-http://localhost:8007/}
+      # Host names the GateKeeper answers to (openagri.py adds the public domain).
+      EXTRA_ALLOWED_HOSTS: ${GATEKEEPER_ALLOWED_HOSTS:-gatekeeper,farmcalendar,weathersrv}
+      GATEKEEPER_TRUSTED_PROXY_COUNT: ${TRUSTED_PROXY_COUNT:-0}
+      GK_ALLOW_REGISTRATION: ${ALLOW_REGISTRATION:-true}
+      GK_PROVISION_SAMPLE_FARM_ON_REGISTRATION: ${SAMPLE_FARM_FOR_NEW_ACCOUNTS:-false}
+      # The services the GateKeeper may forward to; any other address is refused.
+      GK_ALLOWED_UPSTREAMS: http://farmcalendar:8002/,http://weathersrv:8004/,http://pdm:8003/,http://irrigation:8005/,http://reporting:8006/
+      GK_ALLOW_HTTP_UPSTREAMS: "true"
+      GK_ALLOW_PRIVATE_UPSTREAMS: "true"
+      GATEKEEPER_MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-10}
+    healthcheck:
+      test: ["CMD-SHELL", "curl --fail --silent --max-time 4 -o /dev/null http://localhost:8001/healthz || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 40s
+    volumes:
+      - gatekeeper_static:/static
+      - gatekeeper_media:/media
+      - gatekeeper_assets:/assets
+
+  # ---------------------------------------------------------------- Farm Calendar: farms, parcels, crops, activities
+  farmcalendar_db:
+    image: postgres:16.3
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: farmcalendar
+      POSTGRES_USER: openagri
+      POSTGRES_PASSWORD: ${FARMCALENDAR_DB_PASSWORD}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U openagri -d farmcalendar || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    volumes:
+      - farmcalendar_db_data:/var/lib/postgresql/data
+
+  farmcalendar:
+    image: ghcr.io/openagri-eu/openagri-farmcalendar:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    command: /var/www/entrypoint.sh
+    depends_on:
+      farmcalendar_db:
+        condition: service_healthy
+      gatekeeper:
+        condition: service_healthy
+    environment:
+      POSTGRES_HOST: farmcalendar_db
+      POSTGRES_DB: farmcalendar
+      POSTGRES_USER: openagri
+      POSTGRES_PASSWORD: ${FARMCALENDAR_DB_PASSWORD}
+      DJANGO_SECRET_KEY: ${FARMCALENDAR_SECRET_KEY}
+      DJANGO_DEBUG: "false"
+      APP_PORT: "8002"
+      LOGGING_LEVEL: ${LOG_LEVEL:-INFO}
+      EXTRA_ALLOWED_HOSTS: farmcalendar
+      INTERNAL_SERVICE_NAME: farmcalendar
+      # Sign-in through the GateKeeper: the public address for browsers, the internal one for the service.
+      GATEKEEPER_LOGIN_URL: ${PUBLIC_GATEKEEPER_URL:-http://localhost:8001/}login/
+      GATEKEEPER_INTERNAL_URL: http://gatekeeper:8001/
+      FARMCALENDAR_GATEKEEPER_USER: ${SERVICES_USERNAME:-openagri_services}
+      FARMCALENDAR_GATEKEEPER_PASSWORD: ${SERVICES_PASSWORD}
+      JWT_SIGNING_KEY: ${JWT_SIGNING_KEY}
+      AUTO_CREATE_AUTH_USER: "True"
+      # Optional: geo IDs from the AgStack asset registry (see README).
+      AGSTACK_ASSET_REGISTY_API_URL: ${AGSTACK_ASSET_REGISTY_API_URL:-}
+      AGSTACK_USER: ${AGSTACK_USER:-}
+      AGSTACK_PASS: ${AGSTACK_PASS:-}
+    healthcheck:
+      test: ["CMD-SHELL", "curl --fail --silent --max-time 4 -o /dev/null http://localhost:8002/api/v1/schema/ || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 40s
+
+  # ---------------------------------------------------------------- User Dashboard: the web application
+  userdashboard:
+    image: ghcr.io/openagri-eu/openagri-userdashboard:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    depends_on:
+      gatekeeper:
+        condition: service_healthy
+    environment:
+      SERVICE_PORT: "8007"
+      VITE_API_URL: ${PUBLIC_GATEKEEPER_URL:-http://localhost:8001/}api/
+      VITE_MAPBOX_TOKEN: ${MAPBOX_TOKEN:-}
+      VITE_DISABLE_SIGN_UP: ${DISABLE_SIGN_UP:-false}
+      VITE_EVALUATION_NOTICE: ${EVALUATION_NOTICE:-false}
+      VITE_DEMO_USERNAME: ${DEMO_USERNAME:-}
+      VITE_DEMO_PASSWORD: ${DEMO_PASSWORD:-}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8007/"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  # ---------------------------------------------------------------- Weather (optional): forecasts, spray and flight conditions
+  weathersrv_db:
+    image: mongo:4
+    profiles: ["weather"]
+    restart: unless-stopped
+    command: mongod
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: openagri
+      MONGO_INITDB_ROOT_PASSWORD: ${WEATHER_DB_PASSWORD}
+      MONGO_INITDB_DATABASE: openagridb
+    healthcheck:
+      test: ["CMD", "mongo", "--quiet", "--eval", "db.runCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    volumes:
+      - weather_db_data:/data/db
+
+  weathersrv:
+    image: ghcr.io/openagri-eu/openagri-weatherservice:${IMAGE_TAG:-latest}
+    profiles: ["weather"]
+    restart: unless-stopped
+    depends_on:
+      weathersrv_db:
+        condition: service_healthy
+      gatekeeper:
+        condition: service_healthy
+      farmcalendar:
+        condition: service_healthy
+    environment:
+      WEATHER_SRV_PORT: "8004"
+      WEATHER_SRV_HOSTNAME: weathersrv
+      WEATHER_SRV_DATABASE_URI: mongodb://openagri:${WEATHER_DB_PASSWORD}@weathersrv_db:27017
+      WEATHER_SRV_DATABASE_NAME: openagridb
+      LOGGING_LEVEL: ${LOG_LEVEL:-INFO}
+      EXTRA_ALLOWED_HOSTS: "*"
+      JWT_KEY: ${JWT_SIGNING_KEY}
+      WEATHER_SRV_OPENWEATHERMAP_API_KEY: ${OPENWEATHERMAP_API_KEY:-}
+      GATEKEEPER_URL: http://gatekeeper:8001/
+      WEATHER_SRV_GATEKEEPER_USER: ${SERVICES_USERNAME:-openagri_services}
+      WEATHER_SRV_GATEKEEPER_PASSWORD: ${SERVICES_PASSWORD}
+      GATEKEEPER_FARM_CALENDAR_API: http://farmcalendar:8002/api/v1/
+      # Automatic entries in the farm calendar (off unless set to true).
+      PUSH_THI_TO_FARMCALENDAR: ${PUSH_THI_TO_FARMCALENDAR:-}
+      PUSH_THI_ALERTS_TO_FARMCALENDAR: ${PUSH_THI_ALERTS_TO_FARMCALENDAR:-}
+      PUSH_SPRAY_F_TO_FARMCALENDAR: ${PUSH_SPRAY_F_TO_FARMCALENDAR:-}
+      PUSH_FLIGHT_FORECAST_TO_FARMCALENDAR: ${PUSH_FLIGHT_FORECAST_TO_FARMCALENDAR:-}
+      INTERVAL_HOURS_THI_TO_FARMCALENDAR: ${INTERVAL_HOURS_THI_TO_FARMCALENDAR:-8}
+    volumes:
+      - ./data:/data:rw
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8004/docs', timeout=4)"]
+      interval: 10s
+      timeout: 6s
+      retries: 6
+      start_period: 40s
+
+  # ---------------------------------------------------------------- Pest and Disease (optional): risk forecasts, degree days
+  pdm_db:
+    image: postgres:16.3
+    profiles: ["pdm"]
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: pdm
+      POSTGRES_USER: openagri
+      POSTGRES_PASSWORD: ${PDM_DB_PASSWORD}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U openagri -d pdm || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    volumes:
+      - pdm_db_data:/var/lib/postgresql/data
+
+  pdm:
+    image: ghcr.io/openagri-eu/openagri-pestanddiseasemanagement:${IMAGE_TAG:-latest}
+    profiles: ["pdm"]
+    restart: unless-stopped
+    command: /code/entrypoint.sh 8003
+    depends_on:
+      pdm_db:
+        condition: service_healthy
+      gatekeeper:
+        condition: service_healthy
+    environment:
+      POSTGRES_HOST: pdm_db
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: pdm
+      POSTGRES_USER: openagri
+      POSTGRES_PASSWORD: ${PDM_DB_PASSWORD}
+      SERVICE_PORT: "8003"
+      SERVICE_NAME: pdm
+      JWT_KEY: ${JWT_SIGNING_KEY}
+      LOGGING: ${LOG_LEVEL:-INFO}
+      GATEKEEPER_BASE_URL: http://gatekeeper:8001/
+      GATEKEEPER_USERNAME: ${SERVICES_USERNAME:-openagri_services}
+      GATEKEEPER_PASSWORD: ${SERVICES_PASSWORD}
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8003/docs', timeout=4)"]
+      interval: 10s
+      timeout: 6s
+      retries: 6
+      start_period: 40s
+
+  # ---------------------------------------------------------------- Irrigation (optional): crop water need, soil moisture
+  irrigation_db:
+    image: postgres:16.3
+    profiles: ["irrigation"]
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: irrigation
+      POSTGRES_USER: openagri
+      POSTGRES_PASSWORD: ${IRRIGATION_DB_PASSWORD}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U openagri -d irrigation || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    volumes:
+      - irrigation_db_data:/var/lib/postgresql/data
+
+  irrigation:
+    image: ghcr.io/openagri-eu/openagri-irrigationmanagement:${IMAGE_TAG:-latest}
+    profiles: ["irrigation"]
+    restart: unless-stopped
+    command: /code/entrypoint.sh 8005
+    depends_on:
+      irrigation_db:
+        condition: service_healthy
+      gatekeeper:
+        condition: service_healthy
+    environment:
+      POSTGRES_HOST: irrigation_db
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: irrigation
+      POSTGRES_USER: openagri
+      POSTGRES_PASSWORD: ${IRRIGATION_DB_PASSWORD}
+      SERVICE_PORT: "8005"
+      SERVICE_NAME: irrigation
+      JWT_KEY: ${JWT_SIGNING_KEY}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      GATEKEEPER_BASE_URL: http://gatekeeper:8001/
+      GATEKEEPER_USERNAME: ${SERVICES_USERNAME:-openagri_services}
+      GATEKEEPER_PASSWORD: ${SERVICES_PASSWORD}
+    healthcheck:
+      test: ["CMD-SHELL", "curl --fail --silent --max-time 4 -o /dev/null http://127.0.0.1:8005/docs || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 40s
+
+  # ---------------------------------------------------------------- Reporting (optional): PDF reports
+  reportingdb:
+    image: postgres:16.3
+    profiles: ["reporting"]
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: reporting
+      POSTGRES_USER: openagri
+      POSTGRES_PASSWORD: ${REPORTING_DB_PASSWORD}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U openagri -d reporting || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    volumes:
+      - reporting_db_data:/var/lib/postgresql/data
+
+  reporting:
+    image: ghcr.io/openagri-eu/openagri-reportingservice:${IMAGE_TAG:-latest}
+    profiles: ["reporting"]
+    restart: unless-stopped
+    command: /code/entrypoint.sh 8006
+    depends_on:
+      reportingdb:
+        condition: service_healthy
+      gatekeeper:
+        condition: service_healthy
+      farmcalendar:
+        condition: service_healthy
+    environment:
+      REPORTING_POSTGRES_HOST: reportingdb
+      REPORTING_POSTGRES_PORT: "5432"
+      REPORTING_POSTGRES_DB: reporting
+      REPORTING_POSTGRES_USER: openagri
+      REPORTING_POSTGRES_PASSWORD: ${REPORTING_DB_PASSWORD}
+      REPORTING_SERVICE_NAME: reporting
+      REPORTING_SERVICE_PORT: "8006"
+      JWT_SIGNING_KEY: ${JWT_SIGNING_KEY}
+      REPORTING_GATEKEEPER_BASE_URL: http://gatekeeper:8001/
+      REPORTING_GATEKEEPER_USERNAME: ${SERVICES_USERNAME:-openagri_services}
+      REPORTING_GATEKEEPER_PASSWORD: ${SERVICES_PASSWORD}
+      # The start script refuses to run without it (the service itself defaults it).
+      REPORTING_BACKEND_CORS_ORIGINS: '["*"]'
+    volumes:
+      - reporting_pdfs:/code/user_reports
+    healthcheck:
+      test: ["CMD-SHELL", "curl --fail --silent --max-time 4 -o /dev/null http://127.0.0.1:8006/docs || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 40s
+
+volumes:
+  gatekeeper_db_data:
+  gatekeeper_static:
+  gatekeeper_media:
+  gatekeeper_assets:
+  farmcalendar_db_data:
+  weather_db_data:
+  pdm_db_data:
+  irrigation_db_data:
+  reporting_db_data:
+  reporting_pdfs:

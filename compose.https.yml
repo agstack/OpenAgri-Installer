@@ -1,0 +1,43 @@
+# HTTPS mode (DOMAIN set in .env): Traefik takes ports 80 and 443, gets certificates from Let's Encrypt, and
+# routes https://DOMAIN to the dashboard and https://gk.DOMAIN to the GateKeeper. Both names must point at
+# this server before the first start.
+services:
+  traefik:
+    image: traefik:v2.11
+    restart: unless-stopped
+    command:
+      - --providers.docker=true
+      - --providers.docker.exposedbydefault=false
+      - --entrypoints.web.address=:80
+      - --entrypoints.websecure.address=:443
+      - --entrypoints.web.http.redirections.entrypoint.to=websecure
+      - --entrypoints.web.http.redirections.entrypoint.scheme=https
+      - --certificatesresolvers.letsencrypt.acme.email=${LETSENCRYPT_EMAIL}
+      - --certificatesresolvers.letsencrypt.acme.storage=/letsencrypt/acme.json
+      - --certificatesresolvers.letsencrypt.acme.httpchallenge.entrypoint=web
+      - --log.level=INFO
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - traefik_letsencrypt:/letsencrypt
+
+  userdashboard:
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.dashboard.rule=Host(`${DOMAIN}`)
+      - traefik.http.routers.dashboard.entrypoints=websecure
+      - traefik.http.routers.dashboard.tls.certresolver=letsencrypt
+      - traefik.http.services.dashboard.loadbalancer.server.port=8007
+
+  gatekeeper:
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.gatekeeper.rule=Host(`gk.${DOMAIN}`)
+      - traefik.http.routers.gatekeeper.entrypoints=websecure
+      - traefik.http.routers.gatekeeper.tls.certresolver=letsencrypt
+      - traefik.http.services.gatekeeper.loadbalancer.server.port=8001
+
+volumes:
+  traefik_letsencrypt:

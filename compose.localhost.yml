@@ -1,0 +1,9 @@
+# Localhost mode (no DOMAIN in .env): the dashboard and the GateKeeper are published on this machine's ports.
+# The other services stay private; the dashboard reaches them through the GateKeeper.
+services:
+  userdashboard:
+    ports:
+      - "${DASHBOARD_PORT:-8007}:8007"
+  gatekeeper:
+    ports:
+      - "${GATEKEEPER_PORT:-8001}:8001"
