@@ -220,11 +220,14 @@ def setup(use_defaults):
         values["MAPBOX_TOKEN"] = ask("7. Mapbox public token (optional, for satellite pictures)", values.get("MAPBOX_TOKEN", ""))
 
     if "weather" in selected_services(values) and not values.get("OPENWEATHERMAP_API_KEY"):
-        remaining = [s for s in selected_services(values) if s != "weather"]
-        values["SERVICES"] = ",".join(remaining) if remaining else "none"
-        print("\nNo OpenWeatherMap API key: the weather service is left out, because its forecasts come from "
-              "OpenWeatherMap.\nTo add it later: put the key in .env as OPENWEATHERMAP_API_KEY, add weather to "
-              "SERVICES, and run  python3 openagri.py up -d")
+        print("\nNo OpenWeatherMap API key. The weather service can run without one, but its forecasts, spray and "
+              "flight\nconditions come from OpenWeatherMap, so the dashboard would show them as unavailable until a key is added.")
+        keep = False if use_defaults else yes_no("   Install the weather service anyway?", False)
+        if not keep:
+            remaining = [s for s in selected_services(values) if s != "weather"]
+            values["SERVICES"] = ",".join(remaining) if remaining else "none"
+            print("   Left out. To add it later: put the key in .env as OPENWEATHERMAP_API_KEY, add weather to SERVICES, "
+                  "and run  python3 openagri.py update")
     write_env(values)
     print(f"\nSettings written to {ENV_FILE} (readable by you only).")
     check_docker()

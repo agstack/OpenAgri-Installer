@@ -40,8 +40,8 @@ python3 openagri.py setup
 3. The username of the first account, which has full rights.
 4. Its password (or let one be generated).
 5. Whether people may create their own accounts.
-6. An OpenWeatherMap API key: the weather service's forecasts come from OpenWeatherMap, so without a key
-   that service is left out (free keys at https://openweathermap.org/api; it can be added later).
+6. An OpenWeatherMap API key (free at https://openweathermap.org/api): the weather service's forecasts come
+   from OpenWeatherMap. Without a key you are asked whether to install that service anyway; it can be added later.
 7. A Mapbox token for satellite pictures, optional.
 
 It writes the answers and the generated secrets to `.env`, starts everything, waits until every part is healthy,
