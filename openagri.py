@@ -7,6 +7,8 @@ OpenAgri in one command.
     python3 openagri.py up -d              (and any other docker compose command: down, logs, ps, pull, ...)
     python3 openagri.py status             what runs, and the addresses to open
     python3 openagri.py update             pull the newest images and restart what changed
+    python3 openagri.py examples           add four example farms with a year of data (see examples/README.md)
+    python3 openagri.py examples --remove  delete ALL farm data of the installation
 
 The few values in .env are the only ones a deployment needs; openagri.py works out the rest (public addresses,
 which compose files to use, which services are on) and passes it to docker compose. Everything else has a
@@ -26,8 +28,9 @@ import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ENV_FILE = os.path.join(HERE, ".env")
-OPTIONAL_SERVICES = ["weather", "pdm", "irrigation", "reporting"]
+OPTIONAL_SERVICES = ["dashboard", "weather", "pdm", "irrigation", "reporting"]
 SERVICE_LABELS = {
+    "dashboard": "User Dashboard (the web application; leave it out for an API-only installation)",
     "weather": "Weather (forecasts, spray and drone-flight conditions)",
     "pdm": "Pest and disease (risk forecasts, degree days)",
     "irrigation": "Irrigation (crop water need, soil moisture)",
@@ -66,7 +69,7 @@ def write_env(values, path=ENV_FILE):
         "# README.md lists the common ones. Keep this file private: it holds passwords.\n\n"
         + line("DOMAIN", "Public domain name, e.g. farm.example.org (the GateKeeper then lives at gk.farm.example.org). Empty: this machine only.")
         + line("LETSENCRYPT_EMAIL", "Only with a domain: the address Let's Encrypt writes to about certificates.")
-        + line("SERVICES", "Optional services to run, comma-separated: weather, pdm, irrigation, reporting. 'all' or 'none'.")
+        + line("SERVICES", "Services to run besides the GateKeeper and Farm Calendar, comma-separated: dashboard, weather, pdm, irrigation, reporting. 'all' or 'none'.")
         + "\n"
         + line("ADMIN_USERNAME", "The first account, with full rights (sign in to the dashboard with it).")
         + line("ADMIN_EMAIL")
@@ -282,14 +285,17 @@ def wait_until_ready(values, timeout=600):
 
 def print_summary(values, show_password=False):
     env = derived_environment(values)
-    print("\n" + "=" * 70)
-    print(f"  Dashboard:   {env['PUBLIC_DASHBOARD_URL']}")
-    print(f"  GateKeeper:  {env['PUBLIC_GATEKEEPER_URL']}  (admin pages at {env['PUBLIC_GATEKEEPER_URL']}admin/)")
-    print(f"  Sign in as:  {values.get('ADMIN_USERNAME')}" + (f"  password: {values.get('ADMIN_PASSWORD')}" if show_password else ""))
     services = selected_services(values)
-    print(f"  Services:    gatekeeper, farmcalendar, dashboard" + (", " + ", ".join(services) if services else ""))
+    print("\n" + "=" * 70)
+    if "dashboard" in services:
+        print(f"  Dashboard:   {env['PUBLIC_DASHBOARD_URL']}")
+    print(f"  GateKeeper:  {env['PUBLIC_GATEKEEPER_URL']}  (admin pages at {env['PUBLIC_GATEKEEPER_URL']}admin/, API sign-in at {env['PUBLIC_GATEKEEPER_URL']}api/login/)")
+    print(f"  Sign in as:  {values.get('ADMIN_USERNAME')}" + (f"  password: {values.get('ADMIN_PASSWORD')}" if show_password else ""))
+    print("  Services:    gatekeeper, farmcalendar" + (", " + ", ".join(services) if services else ""))
+    if "dashboard" not in services:
+        print("  No dashboard: sign in with POST " + env["PUBLIC_GATEKEEPER_URL"] + "api/login/ and call the services through the GateKeeper (see README.md).")
     if values.get("DOMAIN"):
-        print(f"  Certificates come from Let's Encrypt; the first one takes up to a minute after start.")
+        print("  Certificates come from Let's Encrypt; the first one takes up to a minute after start.")
     print("=" * 70)
 
 
@@ -311,6 +317,26 @@ def update(values):
     print_summary(values)
 
 
+def examples(values, remove):
+    """The example farms, created (or all farm data deleted) through the GateKeeper as the admin account."""
+    env = derived_environment(values)
+    env["GK_PASSWORD"] = values.get("ADMIN_PASSWORD", "")
+    script = os.path.join(HERE, "examples", "seed.py")
+    cmd = [sys.executable, script, "--user", values.get("ADMIN_USERNAME", "admin"),
+           "--base-url", env["PUBLIC_GATEKEEPER_URL"] + "api/", "--log-dir", os.path.join(HERE, "examples")]
+    if remove:
+        print("This deletes ALL farms, parcels, crops, animals, machines, calendar entries, pests and datasets of this\n"
+              "installation, not only the examples. It shows what it found and asks before deleting.\n", flush=True)
+        cmd += ["--wipe"]
+    else:
+        print("Creating the example farms through the GateKeeper (about three minutes)...\n", flush=True)
+        cmd += ["--seed", "--yes"]
+    result = subprocess.run(cmd, cwd=os.path.join(HERE, "examples"), env=env)
+    if result.returncode == 0 and not remove:
+        print("\nOpen the dashboard, choose a parcel (for example FL-01 Kouter), and look around.")
+    sys.exit(result.returncode)
+
+
 # ----------------------------------------------------------------------------------------------- main
 def main(argv):
     if not argv or argv[0] in ("-h", "--help", "help"):
@@ -327,6 +353,8 @@ def main(argv):
         status(values)
     elif command == "update":
         update(values)
+    elif command == "examples":
+        examples(values, remove="--remove" in argv[1:])
     else:
         try:
             compose(argv, values, check=False)

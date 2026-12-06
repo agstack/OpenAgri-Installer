@@ -4,3 +4,4 @@
 backups/
 .idea/
 __pycache__/
+examples/created-*.json

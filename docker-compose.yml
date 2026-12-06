@@ -5,8 +5,8 @@
 # private Docker network by name; only the dashboard and the GateKeeper are reachable from outside, through
 # compose.localhost.yml (published ports) or compose.https.yml (Traefik with certificates).
 #
-# Core services (always on): gatekeeper, farmcalendar, userdashboard, and their databases.
-# Optional services, chosen with SERVICES in .env (profiles): weather, pdm, irrigation, reporting.
+# Core services (always on): gatekeeper and farmcalendar, with their databases.
+# Chosen with SERVICES in .env (profiles): dashboard, weather, pdm, irrigation, reporting.
 
 services:
 
@@ -141,6 +141,7 @@ services:
   # ---------------------------------------------------------------- User Dashboard: the web application
   userdashboard:
     image: ghcr.io/openagri-eu/openagri-userdashboard:${IMAGE_TAG:-latest}
+    profiles: ["dashboard"]
     restart: unless-stopped
     depends_on:
       gatekeeper:

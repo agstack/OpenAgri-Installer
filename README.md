@@ -35,7 +35,8 @@ python3 openagri.py setup
 `setup` asks seven questions, each with a default you accept with Enter:
 
 1. A domain name, or nothing to run on this machine only.
-2. Which optional services to run (all, by default).
+2. Which services to run besides the GateKeeper and Farm Calendar: the dashboard, weather, pest and disease,
+   irrigation, reporting (all, by default). Leave the dashboard out for an installation that only offers the APIs.
 3. The username of the first account, which has full rights.
 4. Its password (or let one be generated).
 5. Whether people may create their own accounts.
@@ -50,6 +51,19 @@ and prints the address to open and the sign-in. The first start downloads about 
 with a generated password (printed at the end and kept in `.env`).
 
 Afterwards: open the dashboard, sign in, and add your first farm and parcel (the dashboard guides you).
+
+## Try it with example farms
+
+```bash
+python3 openagri.py examples
+```
+
+adds four invented farms in Greece, Italy and Belgium (16 parcels with real boundaries, 14 crops, 45 animals,
+20 machines, a year of calendar entries, 5 pests with their development stages and a soil-moisture dataset),
+created through the GateKeeper as the admin account in about three minutes. Choose a parcel in the dashboard
+afterwards, for example "FL-01 Kouter", and every page has something to show. `examples/README.md` describes
+the farms. `python3 openagri.py examples --remove` deletes **all** farm data of the installation again (it
+shows what it found and asks first); `python3 openagri.py down -v` removes the whole installation.
 
 ## Everyday commands
 
@@ -73,7 +87,7 @@ one, add a line to `.env`. The common ones:
 
 | Line in `.env` | Default | Meaning |
 |---|---|---|
-| `SERVICES=weather,pdm` | `all` | Which optional services run (`all`, `none`, or a list); weather needs `OPENWEATHERMAP_API_KEY` |
+| `SERVICES=weather,pdm` | `all` | Which services run besides the GateKeeper and Farm Calendar (`all`, `none`, or a list of `dashboard`, `weather`, `pdm`, `irrigation`, `reporting`); weather needs `OPENWEATHERMAP_API_KEY`. Change it and run `python3 openagri.py update`: a new service registers itself with the GateKeeper at start, a removed one's data stays in its volume |
 | `ALLOW_REGISTRATION=false` | `true` | Only the admin creates accounts; the dashboard hides "Register" |
 | `SAMPLE_FARM_FOR_NEW_ACCOUNTS=true` | `false` | Give every new account an example farm and parcel |
 | `EVALUATION_NOTICE=true` | `false` | Show the "evaluation service" notice and a privacy page (for demos) |
@@ -92,6 +106,14 @@ service only if `docker-compose.yml` passes it, so for anything not listed above
 Inside the installation the services are reached by name: `gatekeeper:8001`, `farmcalendar:8002`, `pdm:8003`,
 `weathersrv:8004`, `irrigation:8005`, `reporting:8006`, `userdashboard:8007`. From outside, only the dashboard
 and the GateKeeper are reachable; the dashboard talks to every service through the GateKeeper.
+
+## Using only the APIs
+
+Every service is reached through the GateKeeper, with or without the dashboard. Sign in with
+`POST <gatekeeper>/api/login/` (JSON `username` and `password`; the answer holds `access` and `refresh` tokens),
+then call a service with the header `Authorization: Bearer <access>` at `<gatekeeper>/api/proxy/<service>/…`,
+where `<service>` is `farmcalendar`, `weather_data`, `pdm`, `irrigation` or `reporting`. The service READMEs
+list the endpoints, and each service serves its own API documentation at `/docs` (Farm Calendar: `/api/v1/schema/swagger-ui/`).
 
 ## Backups
 
