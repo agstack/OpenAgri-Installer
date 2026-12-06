@@ -6,7 +6,7 @@
 # compose.localhost.yml (published ports) or compose.https.yml (Traefik with certificates).
 #
 # Core services (always on): gatekeeper and farmcalendar, with their databases.
-# Chosen with SERVICES in .env (profiles): dashboard, weather, pdm, irrigation, reporting.
+# Chosen in .env (profiles): the dashboard (DASHBOARD=true/false) and SERVICES: weather, pdm, irrigation, reporting.
 
 services:
 

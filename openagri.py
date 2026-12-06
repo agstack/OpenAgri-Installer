@@ -28,9 +28,8 @@ import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ENV_FILE = os.path.join(HERE, ".env")
-OPTIONAL_SERVICES = ["dashboard", "weather", "pdm", "irrigation", "reporting"]
+OPTIONAL_SERVICES = ["weather", "pdm", "irrigation", "reporting"]
 SERVICE_LABELS = {
-    "dashboard": "User Dashboard (the web application; leave it out for an API-only installation)",
     "weather": "Weather (forecasts, spray and drone-flight conditions)",
     "pdm": "Pest and disease (risk forecasts, degree days)",
     "irrigation": "Irrigation (crop water need, soil moisture)",
@@ -69,7 +68,8 @@ def write_env(values, path=ENV_FILE):
         "# README.md lists the common ones. Keep this file private: it holds passwords.\n\n"
         + line("DOMAIN", "Public domain name, e.g. farm.example.org (the GateKeeper then lives at gk.farm.example.org). Empty: this machine only.")
         + line("LETSENCRYPT_EMAIL", "Only with a domain: the address Let's Encrypt writes to about certificates.")
-        + line("SERVICES", "Services to run besides the GateKeeper and Farm Calendar, comma-separated: dashboard, weather, pdm, irrigation, reporting. 'all' or 'none'.")
+        + line("DASHBOARD", "true: run the User Dashboard (the web application). false: an API-only installation.")
+        + line("SERVICES", "Optional services to run, comma-separated: weather, pdm, irrigation, reporting. 'all' or 'none'.")
         + "\n"
         + line("ADMIN_USERNAME", "The first account, with full rights (sign in to the dashboard with it).")
         + line("ADMIN_EMAIL")
@@ -109,6 +109,10 @@ def selected_services(values):
     return chosen
 
 
+def dashboard_wanted(values):
+    return values.get("DASHBOARD", "true").strip().lower() != "false"
+
+
 def derived_environment(values):
     """What docker compose needs beyond .env: public addresses, mode, profiles."""
     env = dict(os.environ)
@@ -125,7 +129,7 @@ def derived_environment(values):
     env["PUBLIC_DASHBOARD_URL"] = dashboard
     env["PUBLIC_GATEKEEPER_URL"] = gatekeeper
     env["DISABLE_SIGN_UP"] = "false" if values.get("ALLOW_REGISTRATION", "true").lower() == "true" else "true"
-    env["COMPOSE_PROFILES"] = ",".join(selected_services(values))
+    env["COMPOSE_PROFILES"] = ",".join((["dashboard"] if dashboard_wanted(values) else []) + selected_services(values))
     env["COMPOSE_PROJECT_NAME"] = env.get("COMPOSE_PROJECT_NAME", "openagri")
     return env
 
@@ -172,6 +176,7 @@ def setup(use_defaults):
 
     if use_defaults:
         values.setdefault("DOMAIN", "")
+        values.setdefault("DASHBOARD", "true")
         values.setdefault("SERVICES", "all")
         values.setdefault("ADMIN_USERNAME", "admin")
         values.setdefault("ADMIN_EMAIL", "")
@@ -189,7 +194,8 @@ def setup(use_defaults):
                 values["LETSENCRYPT_EMAIL"] = ask("   An e-mail address is needed for certificates")
         else:
             values["LETSENCRYPT_EMAIL"] = ""
-        print("2. Optional services:")
+        values["DASHBOARD"] = "true" if yes_no("2. Run the User Dashboard (the web application)? No means an API-only installation", dashboard_wanted(values)) else "false"
+        print("   Optional services:")
         chosen = []
         for key in OPTIONAL_SERVICES:
             default_on = key in selected_services(values) if values.get("SERVICES") else True
@@ -287,12 +293,12 @@ def print_summary(values, show_password=False):
     env = derived_environment(values)
     services = selected_services(values)
     print("\n" + "=" * 70)
-    if "dashboard" in services:
+    if dashboard_wanted(values):
         print(f"  Dashboard:   {env['PUBLIC_DASHBOARD_URL']}")
     print(f"  GateKeeper:  {env['PUBLIC_GATEKEEPER_URL']}  (admin pages at {env['PUBLIC_GATEKEEPER_URL']}admin/, API sign-in at {env['PUBLIC_GATEKEEPER_URL']}api/login/)")
     print(f"  Sign in as:  {values.get('ADMIN_USERNAME')}" + (f"  password: {values.get('ADMIN_PASSWORD')}" if show_password else ""))
-    print("  Services:    gatekeeper, farmcalendar" + (", " + ", ".join(services) if services else ""))
-    if "dashboard" not in services:
+    print("  Services:    gatekeeper, farmcalendar" + (", dashboard" if dashboard_wanted(values) else "") + (", " + ", ".join(services) if services else ""))
+    if not dashboard_wanted(values):
         print("  No dashboard: sign in with POST " + env["PUBLIC_GATEKEEPER_URL"] + "api/login/ and call the services through the GateKeeper (see README.md).")
     if values.get("DOMAIN"):
         print("  Certificates come from Let's Encrypt; the first one takes up to a minute after start.")
