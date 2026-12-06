@@ -66,6 +66,7 @@ services:
       EXTRA_ALLOWED_HOSTS: ${GATEKEEPER_ALLOWED_HOSTS:-gatekeeper,farmcalendar,weathersrv}
       GATEKEEPER_TRUSTED_PROXY_COUNT: ${TRUSTED_PROXY_COUNT:-0}
       GK_ALLOW_REGISTRATION: ${ALLOW_REGISTRATION:-true}
+      GK_OPERATOR_MESSAGE: ${OPERATOR_MESSAGE:-}
       GK_PROVISION_SAMPLE_FARM_ON_REGISTRATION: ${SAMPLE_FARM_FOR_NEW_ACCOUNTS:-false}
       # The services the GateKeeper may forward to; any other address is refused.
       GK_ALLOWED_UPSTREAMS: http://farmcalendar:8002/,http://weathersrv:8004/,http://pdm:8003/,http://irrigation:8005/,http://reporting:8006/

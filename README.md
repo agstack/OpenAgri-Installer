@@ -23,6 +23,8 @@ Every part runs as a Docker container from the published images; nothing is buil
 - **Python 3.8 or newer** (present on most systems) for the `openagri.py` command.
 - For a public installation: a **domain name** with two DNS records pointing at the server, `your-domain`
   and `gk.your-domain`, and ports **80 and 443** open. Certificates come from Let's Encrypt automatically.
+  Note: as of December 2026 the installation has been tested end to end on a laptop (localhost mode); the
+  domain mode with certificates has been checked as configuration only, not yet on a live domain.
 
 ## Install
 
@@ -93,6 +95,7 @@ one, add a line to `.env`. The common ones:
 | `SAMPLE_FARM_FOR_NEW_ACCOUNTS=true` | `false` | Give every new account an example farm and parcel |
 | `EVALUATION_NOTICE=true` | `false` | Show the "evaluation service" notice and a privacy page (for demos) |
 | `DEMO_USERNAME`, `DEMO_PASSWORD` | empty | A demo account offered on the sign-in page |
+| `OPERATOR_MESSAGE=Maintenance on Friday 18:00` | empty | A short message shown to everyone signed in, in the dashboard's notices (the bell); `update` applies a change |
 | `IMAGE_TAG=v1.2.0` | `latest` | Run a specific release of the images |
 | `LOG_LEVEL=DEBUG` | `INFO` | Log level of the services |
 | `MAX_UPLOAD_MB=25` | `10` | Largest upload the GateKeeper accepts |
