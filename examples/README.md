@@ -10,7 +10,7 @@ through the GateKeeper, as the admin account. Together they show every part of O
 | Tre Terre Farm | Manduria, Italy | 3 (wine and table grapes, durum wheat) | Vineyard work, soil-moisture sensors, grapevine moth |
 | Hooglede Dairy Farm | Hooglede, Belgium | 5 (potato, sugar beet, grass, maize, farmyard) | Dairy cattle and milk records, potato late blight, Colorado beetle |
 
-In numbers: 16 parcels with real-looking boundaries, 14 crops with growth stages, 45 animals (34 cattle, 11 sheep),
+In numbers: 16 parcels traced on real fields from satellite imagery, 14 crops with growth stages, 45 animals (34 cattle, 11 sheep),
 20 machines, 262 calendar entries over a year (fertilisation, crop protection, irrigation, harvests, observations,
 milk records, compost, a few planned ones), 8 custom activity types, 5 pests with development stages (olive fruit
 fly, European grapevine moth, tomato leaf miner, codling moth, Colorado potato beetle), 7 irrigation locations and

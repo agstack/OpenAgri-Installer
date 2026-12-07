@@ -60,7 +60,7 @@ Afterwards: open the dashboard, sign in, and add your first farm and parcel (the
 python3 openagri.py examples
 ```
 
-adds four invented farms in Greece, Italy and Belgium (16 parcels with real boundaries, 14 crops, 45 animals,
+adds four invented farms in Greece, Italy and Belgium (16 parcels traced on real fields from satellite imagery, 14 crops, 45 animals,
 20 machines, a year of calendar entries, 5 pests with their development stages and a soil-moisture dataset),
 created through the GateKeeper as the admin account in about three minutes. Choose a parcel in the dashboard
 afterwards, for example "FL-01 Kouter", and every page has something to show. `examples/README.md` describes
@@ -134,6 +134,9 @@ only cached forecasts). Keep `.env` with the backups: it holds the passwords the
 ## Remove
 
 `python3 openagri.py down -v` stops everything and deletes all data. Delete the folder afterwards.
+
+To remove the downloaded images as well, use `python3 openagri.py down -v --rmi all` instead. Docker keeps an
+image that another project on the machine still uses; the next installation downloads the others again.
 
 ## Where the parts come from
 

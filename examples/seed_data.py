@@ -1,11 +1,11 @@
 """
-What reset_and_seed.py creates on the OpenAgri TEST environment: four fictional farms with a
+What seed.py creates on an OpenAgri installation: four fictional farms with a
 2026 crop season, written for 4 December 2026 (earlier entries are history, later ones are
 planned, so the Today page has something "coming up").
 
-Everything here is plain data plus a few small generators (parcel boundaries, the animal list,
-milk records). Nothing in this file talks to a server. reset_and_seed.py checks all of it
-offline before the first request.
+Everything here is plain data plus a few small generators (the animal list, milk records); the
+parcel boundaries are real fields traced on satellite imagery. Nothing in this file talks to a
+server; seed.py checks all of it offline before the first request.
 
 All farm names, administrators, contact persons, animal names and ear tags are fictional.
 Addresses stop at municipality or region level. Crop names and crop coefficients (Kc) come from
@@ -136,7 +136,7 @@ FARMS = [
         'key': 'thessaly',
         'name': 'Kampos Arable Farm',
         'description': ('Family arable farm on the Larissa plain growing cotton, durum wheat, processing '
-                        'tomato and alfalfa. Fictional demonstration farm for the OpenAgri test environment.'),
+                        'tomato and alfalfa. Fictional demonstration farm for OpenAgri.'),
         'administrator': 'Dimitris Karalis',
         'contact': ('Eleni', 'Karali'),
         'address': {'adminUnitL1': 'Greece', 'adminUnitL2': 'Thessaly', 'addressArea': 'Larissa regional unit',
