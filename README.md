@@ -1,4 +1,4 @@
-# OpenAgri Deployment
+# OpenAgri Installer
 
 Install the OpenAgri platform with one command, on your own computer or on a server with a domain name.
 
@@ -41,16 +41,16 @@ checked as configuration only, not yet on a live domain.
 On Linux or macOS:
 
 ```bash
-git clone https://github.com/openagri-eu/OpenAgri-Deployment.git
-cd OpenAgri-Deployment
+git clone https://github.com/openagri-eu/OpenAgri-Installer.git
+cd OpenAgri-Installer
 ./install.sh
 ```
 
 On Windows, in PowerShell:
 
 ```powershell
-git clone https://github.com/openagri-eu/OpenAgri-Deployment.git
-cd OpenAgri-Deployment
+git clone https://github.com/openagri-eu/OpenAgri-Installer.git
+cd OpenAgri-Installer
 powershell -ExecutionPolicy Bypass -File install.ps1
 ```
 
