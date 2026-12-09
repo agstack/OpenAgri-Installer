@@ -1,0 +1,4 @@
+# Keep these files exactly as they are in a Windows checkout too: the installer for Linux and macOS needs
+# Unix line endings, and the data file is read inside a Linux container.
+*.sh text eol=lf
+data/*.csv -text

@@ -18,21 +18,62 @@ Every part runs as a Docker container from the published images; nothing is buil
 
 ## What you need
 
-- A Linux machine (also a Raspberry Pi 4 or newer with a 64-bit system) or a Mac, with **Docker** and its
-  compose plugin: https://docs.docker.com/engine/install/ . 4 GB of memory and 10 GB of disk are enough.
-- **Python 3.8 or newer** (present on most systems) for the `openagri.py` command.
+- A 64-bit machine with **Docker** and its compose plugin (version 2 or newer):
+  - Linux, also a Raspberry Pi 3, 4 or 5 with the 64-bit Raspberry Pi OS: Docker Engine, https://docs.docker.com/engine/install/
+  - macOS or Windows: Docker Desktop (on Windows with WSL 2, in its usual Linux-containers mode)
+- **Python 3.8 or newer** for the `openagri.py` command (present on most Linux systems and on macOS with the
+  developer tools; on Windows from https://www.python.org/downloads/windows/).
+- 4 GB of memory and 10 GB of free disk.
 - For a public installation: a **domain name** with two DNS records pointing at the server, `your-domain`
   and `gk.your-domain`, and ports **80 and 443** open. Certificates come from Let's Encrypt automatically.
-  Note: as of December 2026 the installation has been tested end to end on a laptop (localhost mode); the
-  domain mode with certificates has been checked as configuration only, not yet on a live domain.
+
+The installer checks all of this before it changes anything, and says how to install what is missing.
+
+**Where it has been tested.** On Linux: Kubuntu 24.04.5 LTS (x86_64, Linux 6.8), the full installation in
+localhost mode (6 December 2026) and the installer with its checks, including the failure cases (9 December
+2026, with Docker Engine 29.10.1, Docker Compose 5.8.1 and Python 3.12.3). It should work the same on other
+current Linux systems of that kind (Ubuntu, Debian, Fedora and their relatives). The installer and checks are
+also written for macOS and Windows, but neither has been tested yet. The domain mode with certificates has been
+checked as configuration only, not yet on a live domain.
 
 ## Install
+
+On Linux or macOS:
 
 ```bash
 git clone https://github.com/openagri-eu/OpenAgri-Deployment.git
 cd OpenAgri-Deployment
-python3 openagri.py setup
+./install.sh
 ```
+
+On Windows, in PowerShell:
+
+```powershell
+git clone https://github.com/openagri-eu/OpenAgri-Deployment.git
+cd OpenAgri-Deployment
+powershell -ExecutionPolicy Bypass -File install.ps1
+```
+
+(`-ExecutionPolicy Bypass` applies to this one run: Windows runs no downloaded scripts otherwise. Without git,
+download the ZIP from GitHub and unpack it; on Linux or macOS then start `sh install.sh`. On Windows, every command below is `py openagri.py ...` instead of
+`python3 openagri.py ...`.)
+
+The installer installs nothing itself. It checks this machine first and stops with a hint when something is
+missing, then starts `python3 openagri.py setup`, which checks the rest:
+
+| Checked | When it fails |
+|---|---|
+| A 64-bit system | Stops: the images exist for 64-bit Intel/AMD and 64-bit ARM only |
+| Docker installed, with the compose plugin 2 or newer | Stops, with the install page for this system |
+| Docker running, and usable by this account | Stops, with the command that starts it or gives the account access |
+| Python 3.8 or newer | Stops, with how to install it |
+| Docker runs 64-bit Linux containers | Stops (a 32-bit Docker; Docker Desktop in Windows-containers mode) |
+| Memory for Docker (4 GB), free disk where Docker keeps its images (10 GB) | Warns and goes on |
+| After the questions: the ports are free (8007 and 8001 on this machine; 80 and 443 with a domain) | Stops, naming the container that has the port, or how to find the program |
+| With a domain: both names have DNS records, pointing at the same public address | Stops without records; warns about different or private addresses |
+
+`python3 openagri.py check` runs the same checks at any time and changes nothing. `python3 openagri.py setup`
+also works without the installer (it can't report a missing Python, though).
 
 `setup` asks seven questions, each with a default you accept with Enter:
 
@@ -72,6 +113,7 @@ shows what it found and asks first); `python3 openagri.py down -v` removes the w
 | Command | Does |
 |---|---|
 | `python3 openagri.py status` | What runs, and the addresses |
+| `python3 openagri.py check` | Check this machine and the settings again (Docker, ports, domain names); changes nothing |
 | `python3 openagri.py update` | Pull the newest images and restart what changed |
 | `python3 openagri.py logs -f gatekeeper` | Follow a service's log (`gatekeeper`, `farmcalendar`, `userdashboard`, `weathersrv`, `pdm`, `irrigation`, `reporting`) |
 | `python3 openagri.py down` | Stop everything (data is kept) |

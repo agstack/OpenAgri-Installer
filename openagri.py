@@ -2,10 +2,12 @@
 """
 OpenAgri in one command.
 
-    python3 openagri.py setup              ask a few questions, write .env, start everything
+    ./install.sh  (Windows: install.ps1)   check Docker and Python, then run setup (the way to install)
+    python3 openagri.py setup              check this machine, ask a few questions, write .env, start everything
     python3 openagri.py setup --defaults   no questions: localhost, all services, generated passwords
     python3 openagri.py up -d              (and any other docker compose command: down, logs, ps, pull, ...)
     python3 openagri.py status             what runs, and the addresses to open
+    python3 openagri.py check              check this machine and the settings, change nothing
     python3 openagri.py update             pull the newest images and restart what changed
     python3 openagri.py examples           add four example farms with a year of data (see examples/README.md)
     python3 openagri.py examples --remove  delete ALL farm data of the installation
@@ -14,11 +16,17 @@ The few values in .env are the only ones a deployment needs; openagri.py works o
 which compose files to use, which services are on) and passes it to docker compose. Everything else has a
 default inside the services and can still be changed by adding a line to .env (see README.md).
 
-Needs Python 3.8+ and Docker with the compose plugin. No other dependencies.
+Needs Python 3.8+ and Docker with the compose plugin. No other dependencies. On Windows the command is
+`py openagri.py` instead of `python3 openagri.py`.
 """
+import errno
 import getpass
+import ipaddress
 import os
+import re
 import secrets
+import shutil
+import socket
 import string
 import subprocess
 import sys
@@ -26,7 +34,11 @@ import time
 import urllib.error
 import urllib.request
 
+if sys.version_info < (3, 8):
+    sys.exit("OpenAgri needs Python 3.8 or newer; this is Python %d.%d." % sys.version_info[:2])
+
 HERE = os.path.dirname(os.path.abspath(__file__))
+RUN = ("py" if sys.platform == "win32" else "python3") + " openagri.py"   # how to run this script, in messages
 ENV_FILE = os.path.join(HERE, ".env")
 OPTIONAL_SERVICES = ["weather", "pdm", "irrigation", "reporting"]
 SERVICE_LABELS = {
@@ -63,8 +75,8 @@ def write_env(values, path=ENV_FILE):
         return out + f"{key}={values.get(key, '')}\n"
 
     text = (
-        "# OpenAgri deployment settings, written by `python3 openagri.py setup`.\n"
-        "# Change a value, then run `python3 openagri.py up -d`. Any setting of any service can be added here too;\n"
+        f"# OpenAgri deployment settings, written by `{RUN} setup`.\n"
+        f"# Change a value, then run `{RUN} up -d`. Any setting of any service can be added here too;\n"
         "# README.md lists the common ones. Keep this file private: it holds passwords.\n\n"
         + line("DOMAIN", "Public domain name, e.g. farm.example.org (the GateKeeper then lives at gk.farm.example.org). Empty: this machine only.")
         + line("LETSENCRYPT_EMAIL", "Only with a domain: the address Let's Encrypt writes to about certificates.")
@@ -85,9 +97,9 @@ def write_env(values, path=ENV_FILE):
         + "\n# Generated secrets. Changing a database password after the first start also needs the database changed.\n"
         + "".join(line(k) for k in GENERATED_SECRETS)
     )
-    with open(path, "w") as f:
+    with open(path, "w", newline="\n") as f:
         f.write(text)
-    os.chmod(path, 0o600)
+    os.chmod(path, 0o600)   # on Windows this only clears "read-only"; the file keeps the folder's permissions
 
 
 def generate(length=32):
@@ -164,6 +176,10 @@ def yes_no(question, default=True):
 
 
 def setup(use_defaults):
+    if os.environ.get("OPENAGRI_FROM_INSTALLER") != "1":   # install.sh / install.ps1 printed this heading already
+        print("Checking this machine:")
+    if not check_system():
+        sys.exit("\nFix the problems above, then run setup again.")
     existing = read_env()
     if existing and not use_defaults:
         print("There is already a .env file; its values are offered as defaults below.")
@@ -227,10 +243,12 @@ def setup(use_defaults):
             remaining = [s for s in selected_services(values) if s != "weather"]
             values["SERVICES"] = ",".join(remaining) if remaining else "none"
             print("   Left out. To add it later: put the key in .env as OPENWEATHERMAP_API_KEY, add weather to SERVICES, "
-                  "and run  python3 openagri.py update")
+                  f"and run  {RUN} update")
     write_env(values)
-    print(f"\nSettings written to {ENV_FILE} (readable by you only).")
-    check_docker()
+    print(f"\nSettings written to {ENV_FILE}" + (" (readable by you only)." if sys.platform != "win32" else "."))
+    print("Checking the settings:")
+    if not check_settings(values):
+        sys.exit("\nFix the problems above, then run setup again; your answers are kept in .env and offered as defaults.")
     print("Fetching the newest images (about 2 GB the first time)...\n")
     compose(["pull", "--quiet"], values, check=False)   # `up` alone would keep an older copy of :latest
     print("\nStarting OpenAgri...\n")
@@ -240,17 +258,263 @@ def setup(use_defaults):
     if wait_until_ready(values):
         print_summary(values, show_password=True)
     else:
-        print("Fix the cause (or report it), then run:  python3 openagri.py up -d   to start the rest.")
+        print(f"Fix the cause (or report it), then run:  {RUN} up -d   to start the rest.")
+
+
+# ----------------------------------------------------------------------------------------------- checks
+# Run by setup (also when started by install.sh or install.ps1) and alone by `check`. Each line says "ok",
+# "note", "WARNING" (setup goes on) or "PROBLEM" (to fix first), with how to fix it underneath.
+ARCHITECTURES = {"amd64": "64-bit Intel/AMD", "arm64": "64-bit ARM"}   # the images are built for these two
+DOCKER_HELP = {
+    "linux": "Install Docker Engine: https://docs.docker.com/engine/install/  (./install.sh names the page for this system)",
+    "darwin": "Install Docker Desktop: https://docs.docker.com/desktop/setup/install/mac-install/",
+    "win32": "Install Docker Desktop: https://docs.docker.com/desktop/setup/install/windows-install/  (it needs WSL 2)",
+}
+MEMORY_HELP = {
+    "linux": "Or run fewer of the optional services (setup asks; SERVICES in .env).",
+    "darwin": "Docker Desktop: Settings > Resources > Memory. Or run fewer of the optional services.",
+    "win32": "Docker Desktop with WSL 2: memory=6GB under [wsl2] in %UserProfile%\\.wslconfig, then wsl --shutdown. "
+             "Or run fewer of the optional services.",
+}
+WHICH_PROGRAM = {
+    "linux": "To see which program: sudo ss -ltnp 'sport = :{port}'",
+    "darwin": "To see which program: lsof -nP -iTCP:{port} -sTCP:LISTEN",
+    "win32": "To see which program: netstat -ano | findstr :{port}  (the last number is the process ID, in Task Manager)",
+}
+
+
+def this_system():
+    return sys.platform if sys.platform in ("win32", "darwin") else "linux"
+
+
+def report(level, text, *hints):
+    """Print one check line and its hints. Returns False for a problem, so callers can write good = report(...)."""
+    label = {"ok": "ok", "note": "note", "warn": "WARNING", "stop": "PROBLEM"}[level]
+    print(f"  {label:<8} {text}")
+    for hint in hints:
+        print(f"  {'':<8} {hint}")
+    return level != "stop"
+
+
+def run_docker(*args):
+    """(output, error) of a docker command; output is None when the command failed or Docker is missing."""
+    try:
+        result = subprocess.run(["docker", *args], capture_output=True, text=True, timeout=60, check=False)
+    except FileNotFoundError:
+        return None, "not found"
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return None, str(e)
+    if result.returncode != 0:
+        return None, (result.stderr or result.stdout).strip()
+    return result.stdout.strip(), ""
+
+
+def compose_major(version):
+    try:
+        return int((version or "").strip().lstrip("v").split(".")[0])
+    except ValueError:
+        return 0
+
+
+def docker_unreachable(system, error):
+    """Why `docker` can't reach its engine, and what to do: the text and hints of a PROBLEM line."""
+    said = f"(Docker said: {error.splitlines()[0]})" if error else ""
+    if "permission denied" in error.lower() or "access is denied" in error.lower():
+        if system == "win32":
+            return ("This account may not use Docker",
+                    "As administrator: net localgroup docker-users <your user name> /add , then sign out and in again", said)
+        return "This account may not use Docker", "sudo usermod -aG docker $USER , then sign out and in again", said
+    if system == "linux":
+        return ("Docker is installed but not running",
+                "sudo systemctl start docker   (to start it with the machine as well: sudo systemctl enable docker)", said)
+    return "Docker is installed but not running", "Start Docker Desktop and wait until it shows that the engine is running.", said
+
+
+def check_system():
+    """Docker, Python, processor, memory and disk: what doesn't depend on the answers. False if something must be fixed first."""
+    system = this_system()
+    version, _ = run_docker("--version")
+    if version is None:
+        return report("stop", "Docker not found", DOCKER_HELP[system])
+    compose_version, _ = run_docker("compose", "version", "--short")
+    if compose_major(compose_version) < 2:
+        return report("stop", "Docker's compose plugin (docker compose, version 2 or newer) not found"
+                      + (f"; found {compose_version}" if compose_version else ""),
+                      "Linux: https://docs.docker.com/compose/install/linux/ ; Docker Desktop includes it (update Docker Desktop).")
+    server, error = run_docker("version", "--format", "{{.Server.Os}}/{{.Server.Arch}}")
+    if server is None:
+        return report("stop", *docker_unreachable(system, error))
+    if os.environ.get("OPENAGRI_FROM_INSTALLER") != "1":   # install.sh / install.ps1 showed these already
+        report("ok", f"{version.split(',')[0]}, compose {compose_version.lstrip('v')}, running and usable by this account")
+        report("ok", f"Python {sys.version.split()[0]}")
+
+    good = True
+    engine_os, _, arch = server.partition("/")
+    if engine_os != "linux":
+        good = report("stop", f"Docker runs {engine_os.capitalize()} containers; OpenAgri's are Linux containers",
+                      "Docker Desktop: right-click its icon and choose 'Switch to Linux containers'.")
+    elif arch not in ARCHITECTURES:
+        good = report("stop", f"Docker runs as {server}; OpenAgri's images exist for 64-bit Intel/AMD and 64-bit ARM only",
+                      "On a Raspberry Pi (3, 4 or 5): install the 64-bit Raspberry Pi OS.")
+    else:
+        report("ok", f"Processor: {ARCHITECTURES[arch]} ({server})")
+
+    info, _ = run_docker("info", "--format", "{{.MemTotal}}|{{.DockerRootDir}}")
+    memory, _, root = (info or "").partition("|")
+    if not memory.isdigit():
+        report("note", "Memory available to Docker: not reported by Docker")
+    elif int(memory) < 3.5 * 1024 ** 3:   # a machine with 4 GB reports a little less
+        report("warn", f"Docker has {int(memory) / 1024 ** 3:.1f} GB of memory; 4 GB is advised for all the services together",
+               MEMORY_HELP[system])
+    else:
+        report("ok", f"Memory available to Docker: {int(memory) / 1024 ** 3:.1f} GB")
+
+    free = None
+    if root and os.path.isdir(root):   # Docker Desktop keeps images inside its own disk, not on this machine's paths
+        try:
+            free = shutil.disk_usage(root).free / 1024 ** 3
+        except OSError:
+            pass
+    if free is None:
+        report("note", "Free disk space not checked: " + (
+            f"this account can't look at {root}, where Docker keeps its images" if root and os.path.isdir(root)
+            else "Docker keeps its images inside its own disk (Docker Desktop: Settings > Resources)"))
+    elif free < 10:
+        report("warn", f"{free:.0f} GB free where Docker keeps its images ({root}); 10 GB is advised",
+               "The images take about 2 GB the first time; the data grows with use.")
+    else:
+        report("ok", f"Free disk where Docker keeps its images ({root}): {free:.0f} GB")
+    return good
+
+
+def published_ports(project):
+    """Ports on this machine published by containers: ({port: name} of this installation, {port: name} of any other)."""
+    output, _ = run_docker("ps", "--format", '{{.Label "com.docker.compose.project"}}\t{{.Names}}\t{{.Ports}}')
+    ours, others = {}, {}
+    for line in (output or "").splitlines():
+        owner, name, ports = (line.split("\t") + ["", "", ""])[:3]
+        for first, last in re.findall(r":(\d+)(?:-(\d+))?->", ports):
+            for port in range(int(first), int(last or first) + 1):
+                (ours if owner == project else others)[port] = name
+    return ours, others
+
+
+def port_taken(port):
+    """None if the port is free on this machine; otherwise "in use" or "reserved" (Windows keeps some ranges)."""
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        if sys.platform.startswith("linux"):   # still refused when something listens; only closing connections are ignored
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        s.bind(("", port))
+        return None
+    except OSError as e:
+        if (getattr(e, "winerror", None) or e.errno) not in (errno.EACCES, errno.EPERM, 10013):
+            return "in use"
+        if sys.platform == "win32":
+            return "reserved"
+        # below 1024 only an administrator may open a port: ask instead whether anything answers there
+    finally:
+        s.close()
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.settimeout(1)
+        return "in use" if probe.connect_ex(("127.0.0.1", port)) == 0 else None
+
+
+def is_private(address):
+    try:
+        return ipaddress.ip_address(address.split("%")[0]).is_private
+    except ValueError:
+        return False
+
+
+def check_domain(domain):
+    """Both names must point at this server before Let's Encrypt is asked: failed attempts count against its limits."""
+    try:
+        ipaddress.ip_address(domain)
+        return report("stop", f"DOMAIN={domain} is an address; certificates need a name, such as farm.example.org",
+                      "Leave DOMAIN empty to run on this machine only.")
+    except ValueError:
+        pass
+    if domain == "localhost" or domain.endswith(".localhost"):
+        return report("stop", f"DOMAIN={domain} can't get certificates", "Leave DOMAIN empty to run on this machine only.")
+    found, missing = {}, []
+    for name in (domain, "gk." + domain):
+        try:
+            found[name] = {info[4][0] for info in socket.getaddrinfo(name, 443, proto=socket.IPPROTO_TCP)}
+        except (socket.gaierror, UnicodeError):
+            missing.append(name)
+    if missing:
+        return report("stop", f"No DNS record (yet) for {' and '.join(missing)}",
+                      f"Both {domain} and gk.{domain} need a record pointing at this server's public address.",
+                      "Add them, wait until they work, then run setup again.")
+    if len(found) == 2:
+        main, gk = found.values()
+        private = sorted(a for a in main | gk if is_private(a))
+        if not main & gk:
+            report("warn", f"{domain} points at {', '.join(sorted(main))} but gk.{domain} at {', '.join(sorted(gk))}",
+                   "Both must point at this server.")
+        elif private:
+            report("warn", f"{domain} points at a private address ({', '.join(private)})",
+                   "Let's Encrypt must reach this server from the internet on port 80.")
+        else:
+            report("ok", f"{domain} and gk.{domain} both point at {', '.join(sorted(main & gk))}")
+    return True
+
+
+def check_settings(values):
+    """The ports and, with a domain, its two names: what depends on the answers. False if something must be fixed first."""
+    good = True
+    domain = values.get("DOMAIN", "").strip().lower()
+    wanted = {}
+    if domain:
+        good = check_domain(domain) and good
+        wanted = {80: "web, for certificates", 443: "web"}
+    else:
+        for key, default, what in (("GATEKEEPER_PORT", "8001", "GateKeeper"), ("DASHBOARD_PORT", "8007", "dashboard")):
+            if key == "DASHBOARD_PORT" and not dashboard_wanted(values):
+                continue
+            raw = values.get(key) or default
+            if not raw.isdigit() or not 1 <= int(raw) <= 65535:
+                good = report("stop", f"{key}={raw} in .env is not a port number (1 to 65535)")
+            elif int(raw) in wanted:
+                good = report("stop", f"The dashboard and the GateKeeper can't both use port {raw}",
+                              "Change DASHBOARD_PORT or GATEKEEPER_PORT in .env.")
+            else:
+                wanted[int(raw)] = what
+    change = ("OpenAgri's domain mode brings its own web server (Traefik) for ports 80 and 443: stop the other one first."
+              if domain else "Stop it, or choose another port: DASHBOARD_PORT or GATEKEEPER_PORT in .env, then run setup again.")
+    ours, others = published_ports(derived_environment(values)["COMPOSE_PROJECT_NAME"])
+    for port, what in wanted.items():
+        label = f"Port {port} ({what})"
+        taken = None if port in ours or port in others else port_taken(port)
+        if port in ours:
+            report("ok", f"{label}: used by this OpenAgri installation already")
+        elif port in others:
+            good = report("stop", f"{label} is taken by the container {others[port]}", change)
+        elif taken == "reserved":
+            good = report("stop", f"{label} is reserved by Windows",
+                          "See which: netsh interface ipv4 show excludedportrange protocol=tcp ; choose a port outside them in .env "
+                          "(DASHBOARD_PORT, GATEKEEPER_PORT), then run setup again.")
+        elif taken:
+            good = report("stop", f"{label} is taken by another program", change,
+                          WHICH_PROGRAM[this_system()].format(port=port))
+        else:
+            report("ok", f"{label}: free")
+    return good
+
+
+def check(values):
+    """Everything setup checks, alone; changes nothing. Exit code 1 if something must be fixed."""
+    print("This machine:")
+    good = check_system()
+    if good:
+        print("\nThe settings" + (" in .env:" if values else " (no .env yet, so the defaults: this machine only, ports 8007 and 8001):"))
+        good = check_settings(values)
+    print("\nEverything needed is in place." if good else "\nFix the problems above first.")
+    sys.exit(0 if good else 1)
 
 
 # ----------------------------------------------------------------------------------------------- status
-def check_docker():
-    try:
-        subprocess.run(["docker", "compose", "version"], check=True, capture_output=True)
-    except (OSError, subprocess.CalledProcessError):
-        sys.exit("Docker with the compose plugin is needed: https://docs.docker.com/engine/install/")
-
-
 def service_states(values):
     result = compose(["ps", "--format", "{{.Service}} {{.State}} {{.Health}}"], values, check=False, capture=True)
     states = {}
@@ -278,7 +542,7 @@ def wait_until_ready(values, timeout=600):
             else:
                 restarting_since.pop(s, None)
         if stopped:
-            print(f"\nThese services keep failing: {', '.join(sorted(set(stopped)))}. Their log: python3 openagri.py logs {sorted(set(stopped))[0]}")
+            print(f"\nThese services keep failing: {', '.join(sorted(set(stopped)))}. Their log: {RUN} logs {sorted(set(stopped))[0]}")
             return False
         if states and not pending:
             print("\nEverything is running.")
@@ -288,7 +552,7 @@ def wait_until_ready(values, timeout=600):
             print("  " + text)
             last = text
         time.sleep(5)
-    print("\nStill not ready after 10 minutes. See: python3 openagri.py ps  /  python3 openagri.py logs")
+    print(f"\nStill not ready after 10 minutes. See: {RUN} ps  /  {RUN} logs")
     return False
 
 
@@ -311,7 +575,7 @@ def print_summary(values, show_password=False):
 def status(values):
     states = service_states(values)
     if not states:
-        print("Nothing is running. Start with: python3 openagri.py up -d   (or setup, the first time)")
+        print(f"Nothing is running. Start with: {RUN} up -d   (or setup, the first time)")
         return
     width = max(len(s) for s in states)
     for service, (state, health) in sorted(states.items()):
@@ -355,9 +619,12 @@ def main(argv):
     if command == "setup":
         setup(use_defaults="--defaults" in argv[1:])
         return
+    if command == "check":
+        check(read_env())
+        return
     values = read_env()
     if not values:
-        sys.exit("No .env yet. Run first:  python3 openagri.py setup")
+        sys.exit(f"No .env yet. Run first:  {RUN} setup")
     if command == "status":
         status(values)
     elif command == "update":
