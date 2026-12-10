@@ -21,6 +21,7 @@ Needs Python 3.8+ and Docker with the compose plugin. No other dependencies. On 
 """
 import errno
 import getpass
+import http.client
 import ipaddress
 import os
 import re
@@ -97,9 +98,36 @@ def write_env(values, path=ENV_FILE):
         + "\n# Generated secrets. Changing a database password after the first start also needs the database changed.\n"
         + "".join(line(k) for k in GENERATED_SECRETS)
     )
+    written = {entry.split("=", 1)[0] for entry in text.splitlines() if entry and not entry.startswith("#")}
+    others = other_lines(path, written)
+    if others:
+        text += "\n" + OTHER_SETTINGS + "\n" + "\n".join(others) + "\n"
     with open(path, "w", newline="\n") as f:
         f.write(text)
     os.chmod(path, 0o600)   # on Windows this only clears "read-only"; the file keeps the folder's permissions
+
+
+OTHER_SETTINGS = "# Other settings, added by hand: setup keeps them (README.md lists the common ones)."
+
+
+def other_lines(path, written):
+    """The lines of an existing .env that setup doesn't write itself, unchanged, with the comment lines just above them."""
+    if not os.path.exists(path):
+        return []
+    kept, comments = [], []
+    with open(path) as f:
+        for raw in f:
+            entry = raw.rstrip("\r\n")
+            stripped = entry.strip()
+            if stripped.startswith("#"):
+                if stripped != OTHER_SETTINGS:
+                    comments.append(entry)
+            elif "=" in stripped and stripped.split("=", 1)[0].strip() not in written:
+                kept += comments + [entry]
+                comments = []
+            else:
+                comments = []
+    return kept
 
 
 def generate(length=32):
@@ -500,7 +528,35 @@ def check_settings(values):
                           WHICH_PROGRAM[this_system()].format(port=port))
         else:
             report("ok", f"{label}: free")
+    check_registry(values)
     return good
+
+
+def check_registry(values):
+    """The AgStack Asset Registry is optional, and Farm Calendar falls back to local geo IDs without a word, so say it here."""
+    url = values.get("AGSTACK_ASSET_REGISTY_API_URL", "").strip()
+    if not url:
+        report("note", "AgStack Asset Registry: not set up, so parcels get local geo IDs (README.md, Changing settings)")
+        return
+    if not (values.get("AGSTACK_USER", "").strip() and values.get("AGSTACK_PASS", "").strip()):
+        report("warn", "AgStack Asset Registry: the address is set, but AGSTACK_USER or AGSTACK_PASS is empty in .env",
+               "Without an account Farm Calendar gives parcels local geo IDs.")
+    try:
+        with urllib.request.urlopen(url, timeout=10):
+            pass
+        answered = True
+    except urllib.error.HTTPError:
+        answered = True   # any answer (401, 404, 405, ...) means the registry is there; signing in is Farm Calendar's part
+    except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError):
+        answered = False
+    if not answered:
+        report("warn", f"AgStack Asset Registry at {url} doesn't answer from this machine",
+               "Farm Calendar then gives parcels local geo IDs, without an error. Check the address in .env.")
+    elif url.lower().startswith("http://"):
+        report("warn", f"AgStack Asset Registry at {url} answers, but over plain HTTP",
+               "The AgStack password travels unencrypted: use an https:// address if AgStack offers one.")
+    else:
+        report("ok", f"AgStack Asset Registry answers at {url}")
 
 
 def check(values):

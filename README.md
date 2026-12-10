@@ -127,7 +127,7 @@ compose command works (`ps`, `restart pdm`, `exec farmcalendar_db psql -U openag
 
 `.env` holds the few values that are specific to your installation. Change one and run
 `python3 openagri.py up -d`. Every other setting of every service has a default inside the service; to change
-one, add a line to `.env`. The common ones:
+one, add a line to `.env`; `setup` keeps such lines when it runs again. The common ones:
 
 | Line in `.env` | Default | Meaning |
 |---|---|---|
@@ -143,7 +143,7 @@ one, add a line to `.env`. The common ones:
 | `MAX_UPLOAD_MB=25` | `10` | Largest upload the GateKeeper accepts |
 | `DASHBOARD_PORT`, `GATEKEEPER_PORT` | `8007`, `8001` | Localhost mode: the ports on this machine |
 | `PUSH_THI_TO_FARMCALENDAR=true` | off | Weather writes heat-stress (THI) entries into the farm calendar; likewise `PUSH_THI_ALERTS_TO_FARMCALENDAR`, `PUSH_SPRAY_F_TO_FARMCALENDAR`, `PUSH_FLIGHT_FORECAST_TO_FARMCALENDAR` |
-| `AGSTACK_ASSET_REGISTY_API_URL`, `AGSTACK_USER`, `AGSTACK_PASS` | empty | Register parcel boundaries in the AgStack asset registry to get their geo IDs |
+| `AGSTACK_ASSET_REGISTY_API_URL`, `AGSTACK_USER`, `AGSTACK_PASS` | empty | Give parcels geo IDs from the AgStack Asset Registry (https://github.com/agstack/asset-registry): an ID worked out from the field boundary itself, so the same field gets the same ID. Farm Calendar registers a boundary when it is drawn or changed; parcels drawn before keep their local ID until their boundary changes. Without these lines, or when the registry doesn't answer, Farm Calendar gives a local ID instead, without an error; `check` and `setup` say whether the registry answers. The address and an account come from AgStack. (`REGISTY` is spelled as Farm Calendar reads it.) |
 
 Each service's own README lists all of its settings; a line with the setting's name in `.env` reaches the
 service only if `docker-compose.yml` passes it, so for anything not listed above add it there as
