@@ -5,8 +5,9 @@
 #   ./install.sh --defaults   check this machine, then set up without questions
 #
 # It checks Docker first, then Python, and installs nothing itself: when something is missing it says how to
-# install it on this system and stops. When all is there it starts  python3 openagri.py setup , which checks
-# the rest (processor, memory, disk, ports, domain names). Afterwards use  python3 openagri.py <command> .
+# install it on this system and stops; when Docker is installed but not running, it offers to start it. When all
+# is there it starts  python3 openagri.py setup , which checks the rest (processor, memory, disk, ports, domain
+# names). Afterwards use  python3 openagri.py <command> .
 
 cd "$(dirname "$0")" || exit 1
 
@@ -59,6 +60,46 @@ python_help() {
     esac
 }
 
+# Docker is installed but not running: offer to start it, then wait until it answers (at most 3 minutes).
+# Only when someone can answer (a terminal), and only where the command is known: Docker Desktop on a Mac;
+# on Linux the docker service, when the docker command uses its usual address. $1: what Docker said.
+start_docker() {
+    [ -t 0 ] && [ -t 1 ] || return 1
+    note=
+    case $system in
+        mac) how="open -a Docker"; note="; if Docker Desktop asks something, answer it there" ;;
+        *)
+            case $1 in *"unix:///var/run/docker.sock"*|*"unix:///run/docker.sock"*) ;; *) return 1 ;; esac
+            command -v systemctl >/dev/null 2>&1 && systemctl cat docker.service >/dev/null 2>&1 || return 1
+            if [ "$(id -u)" = 0 ]; then
+                how="systemctl start docker"
+            elif command -v sudo >/dev/null 2>&1; then
+                how="sudo systemctl start docker"
+            else
+                return 1
+            fi ;;
+    esac
+    printf '  %-8s %s' '' "Docker is not running. Start it now ($how)? [Y/n] "
+    read -r answer || { printf '\n'; return 1; }
+    case $answer in ''|[Yy]*) ;; *) return 1 ;; esac
+    $how || return 1
+    printf '  %-8s %s' '' "Waiting for Docker (at most 3 minutes$note) "
+    waited=0
+    while [ "$waited" -lt 180 ]; do
+        if reply=$(docker info 2>&1); then
+            printf ' started\n'
+            return 0
+        fi
+        case $reply in *"ermission denied"*) printf '\n'; return 0 ;; esac   # running; the check below says the rest
+        printf '.'
+        sleep 5
+        waited=$((waited + 5))
+    done
+    printf '\n'
+    hint "Docker didn't answer within 3 minutes."
+    return 1
+}
+
 printf 'OpenAgri installer\n\nChecking this machine:\n'
 
 # 1. A 64-bit system: the images exist for 64-bit Intel/AMD and 64-bit ARM only.
@@ -88,7 +129,12 @@ else
         *) problem "Docker Compose $compose is too old; version 2 or newer is needed"; compose_help ;;
     esac
 
-    if output=$(docker info 2>&1); then
+    output=$(docker info 2>&1); status=$?
+    case $status:$output in
+        0:*|*"ermission denied"*) ;;
+        *) if start_docker "$output"; then output=$(docker info 2>&1); status=$?; fi ;;
+    esac
+    if [ "$status" = 0 ]; then
         ok "Docker is running and this account may use it"
     else
         case $output in
@@ -98,6 +144,8 @@ else
             *)
                 problem "Docker is installed but not running"
                 if [ "$system" = mac ]; then
+                    hint "Start Docker Desktop and wait until it shows that the engine is running."
+                elif case $output in *"/.docker/desktop/"*) true ;; *) false ;; esac; then
                     hint "Start Docker Desktop and wait until it shows that the engine is running."
                 else
                     hint "sudo systemctl start docker   (to start it with the machine as well: sudo systemctl enable docker)"

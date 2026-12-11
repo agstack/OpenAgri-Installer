@@ -38,6 +38,9 @@ checked as configuration only, not yet on a live domain.
 
 ## Install
 
+On a Mac, run `xcode-select --install` first if `git --version` doesn't print a version: macOS's git and
+python3 come with Apple's developer tools.
+
 On Linux or macOS:
 
 ```bash
@@ -65,7 +68,7 @@ missing, then starts `python3 openagri.py setup`, which checks the rest:
 |---|---|
 | A 64-bit system | Stops: the images exist for 64-bit Intel/AMD and 64-bit ARM only |
 | Docker installed, with the compose plugin 2 or newer | Stops, with the install page for this system |
-| Docker running, and usable by this account | Stops, with the command that starts it or gives the account access |
+| Docker running, and usable by this account | Not running: asks whether to start it (Docker Desktop, or `sudo systemctl start docker`) and waits up to 3 minutes; otherwise stops with the command that starts it. No access: stops with the command that gives the account access |
 | Python 3.8 or newer | Stops, with how to install it |
 | Docker runs 64-bit Linux containers | Stops (a 32-bit Docker; Docker Desktop in Windows-containers mode) |
 | Memory for Docker (4 GB), free disk where Docker keeps its images (10 GB) | Warns and goes on |
@@ -118,12 +121,37 @@ shows what it found and asks first); `python3 openagri.py down -v` removes the w
 | `python3 openagri.py logs -f gatekeeper` | Follow a service's log (`gatekeeper`, `farmcalendar`, `userdashboard`, `weathersrv`, `pdm`, `irrigation`, `reporting`) |
 | `python3 openagri.py down` | Stop everything (data is kept) |
 | `python3 openagri.py up -d` | Start again, or apply a changed `.env` |
-| `python3 openagri.py setup` | Change the answers; existing values are the defaults |
+| `python3 openagri.py setup` | Change the answers, or add a key later; existing values are the defaults (see Changing settings) |
 
 Anything after `openagri.py` that it doesn't know is passed to `docker compose` with the right files, so every
 compose command works (`ps`, `restart pdm`, `exec farmcalendar_db psql -U openagri farmcalendar`, ...).
 
+## Updating
+
+```bash
+git pull
+python3 openagri.py update
+```
+
+`git pull` brings the newest installer, `update` the newest images; it restarts what changed and waits until
+everything is healthy.
+
+Installations set up before 11 December 2026 run the GateKeeper's database on MySQL 8.0; the GateKeeper now
+needs 8.4. The first `update` (or `setup`, or `up`) with the newest installer saves that database to
+`backups/gatekeeper-before-mysql-8.4-<time>.sql.gz`, shuts MySQL 8.0 down cleanly and starts 8.4, which
+upgrades the data (a minute or two). If the copy or the shutdown fails, it stops and changes nothing.
+
 ## Changing settings
+
+The easy way, also to add an OpenWeatherMap key or a Mapbox token later: run `python3 openagri.py setup` again.
+Every current answer is offered as the default (Enter keeps it), and setup restarts what changed. Given an
+OpenWeatherMap key while the weather service is off, it offers to switch the service on.
+
+Once the installation has started, setup no longer asks for the first account's username and password: the
+GateKeeper makes that account from `.env` only once, so new answers would change nothing. To change its password,
+sign in at the GateKeeper's `admin/password_change/` page (http://localhost:8001/admin/password_change/ on this
+machine, `https://gk.your-domain/admin/password_change/` with a domain) and put the new one in `.env` as
+`ADMIN_PASSWORD`, which `python3 openagri.py examples` uses to sign in.
 
 `.env` holds the few values that are specific to your installation. Change one and run
 `python3 openagri.py up -d`. Every other setting of every service has a default inside the service; to change

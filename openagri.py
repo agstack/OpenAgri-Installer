@@ -21,6 +21,7 @@ Needs Python 3.8+ and Docker with the compose plugin. No other dependencies. On 
 """
 import errno
 import getpass
+import gzip
 import http.client
 import ipaddress
 import os
@@ -203,6 +204,12 @@ def yes_no(question, default=True):
     return answer.lower().startswith("y")
 
 
+def installation_started(values):
+    """True when this installation has started before: its GateKeeper database exists."""
+    project = derived_environment(values)["COMPOSE_PROJECT_NAME"]
+    return docker_cmd("volume", "inspect", f"{project}_gatekeeper_db_data").returncode == 0
+
+
 def setup(use_defaults):
     if os.environ.get("OPENAGRI_FROM_INSTALLER") != "1":   # install.sh / install.ps1 printed this heading already
         print("Checking this machine:")
@@ -246,22 +253,35 @@ def setup(use_defaults):
             if yes_no(f"   {SERVICE_LABELS[key]}", default_on):
                 chosen.append(key)
         values["SERVICES"] = ",".join(chosen) if chosen else "none"
-        values["ADMIN_USERNAME"] = ask("3. Username of the first account (full rights)", values.get("ADMIN_USERNAME", "admin"))
-        values["ADMIN_EMAIL"] = ask("   Its e-mail address (optional)", values.get("ADMIN_EMAIL", ""))
-        while True:
-            password = ask("4. Its password (at least 8 characters; empty: generate one)", "", secret=True)
-            if not password:
-                password = values.get("ADMIN_PASSWORD") or generate(16)
-                print("   A password was generated; it is shown at the end and kept in .env.")
-                break
-            if len(password) >= 8:
-                break
-            print("   Too short.")
-        values["ADMIN_PASSWORD"] = password
+        if installation_started(values):
+            # The GateKeeper creates the first account from these settings once; answers given now would change
+            # only .env (a new name would even make a second account), so they are not asked again.
+            gatekeeper = derived_environment(values)["PUBLIC_GATEKEEPER_URL"]
+            print(f"3-4. The first account, {values.get('ADMIN_USERNAME', 'admin')}, stays as it is: this installation has started before,\n"
+                  "   and the GateKeeper makes that account from .env only once. To change its password, sign in at\n"
+                  f"   {gatekeeper}admin/password_change/  and put the new one in .env as ADMIN_PASSWORD\n"
+                  f"   ({RUN} examples signs in with it).")
+        else:
+            values["ADMIN_USERNAME"] = ask("3. Username of the first account (full rights)", values.get("ADMIN_USERNAME", "admin"))
+            values["ADMIN_EMAIL"] = ask("   Its e-mail address (optional)", values.get("ADMIN_EMAIL", ""))
+            while True:
+                password = ask("4. Its password (at least 8 characters; empty: generate one)", "", secret=True)
+                if not password:
+                    password = values.get("ADMIN_PASSWORD") or generate(16)
+                    print("   A password was generated; it is shown at the end and kept in .env.")
+                    break
+                if len(password) >= 8:
+                    break
+                print("   Too short.")
+            values["ADMIN_PASSWORD"] = password
         values["ALLOW_REGISTRATION"] = "true" if yes_no("5. May people create their own accounts?", values.get("ALLOW_REGISTRATION", "true") == "true") else "false"
         values["EVALUATION_NOTICE"] = "false"
         values["OPENWEATHERMAP_API_KEY"] = ask("6. OpenWeatherMap API key (the weather service needs one; free at openweathermap.org)", values.get("OPENWEATHERMAP_API_KEY", ""))
         values["MAPBOX_TOKEN"] = ask("7. Mapbox public token (optional, for satellite pictures)", values.get("MAPBOX_TOKEN", ""))
+        if (values["OPENWEATHERMAP_API_KEY"] and "weather" not in selected_services(values)
+                and yes_no("   The weather service is off. Switch it on now?", True)):
+            chosen = selected_services(values) + ["weather"]
+            values["SERVICES"] = ",".join(s for s in OPTIONAL_SERVICES if s in chosen)
 
     if "weather" in selected_services(values) and not values.get("OPENWEATHERMAP_API_KEY"):
         print("\nNo OpenWeatherMap API key. The weather service can run without one, but its forecasts, spray and "
@@ -270,8 +290,7 @@ def setup(use_defaults):
         if not keep:
             remaining = [s for s in selected_services(values) if s != "weather"]
             values["SERVICES"] = ",".join(remaining) if remaining else "none"
-            print("   Left out. To add it later: put the key in .env as OPENWEATHERMAP_API_KEY, add weather to SERVICES, "
-                  f"and run  {RUN} update")
+            print(f"   Left out. To add it later, run  {RUN} setup  again and give the key (Enter keeps every other answer).")
     write_env(values)
     print(f"\nSettings written to {ENV_FILE}" + (" (readable by you only)." if sys.platform != "win32" else "."))
     print("Checking the settings:")
@@ -279,10 +298,12 @@ def setup(use_defaults):
         sys.exit("\nFix the problems above, then run setup again; your answers are kept in .env and offered as defaults.")
     print("Fetching the newest images (about 2 GB the first time)...\n")
     compose(["pull", "--quiet"], values, check=False)   # `up` alone would keep an older copy of :latest
+    if not upgrade_gatekeeper_db(values):
+        sys.exit(1)
     print("\nStarting OpenAgri...\n")
     result = compose(["up", "-d", "--remove-orphans"], values, check=False)
     if result.returncode != 0:
-        print("\nSome services could not start. The ones that did are still running; the failing ones are listed below.")
+        print("\nNot everything has started yet (see above). Waiting, and starting the rest again when what it needs is ready:")
     if wait_until_ready(values):
         print_summary(values, show_password=True)
     else:
@@ -335,6 +356,14 @@ def run_docker(*args):
     if result.returncode != 0:
         return None, (result.stderr or result.stdout).strip()
     return result.stdout.strip(), ""
+
+
+def docker_cmd(*args, timeout=120):
+    """A docker command's result (text); exit code 1 with the reason when it couldn't run at all."""
+    try:
+        return subprocess.run(["docker", *args], capture_output=True, text=True, timeout=timeout, check=False)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return subprocess.CompletedProcess(["docker", *args], 1, "", str(e))
 
 
 def compose_major(version):
@@ -572,7 +601,8 @@ def check(values):
 
 # ----------------------------------------------------------------------------------------------- status
 def service_states(values):
-    result = compose(["ps", "--format", "{{.Service}} {{.State}} {{.Health}}"], values, check=False, capture=True)
+    """{service: (state, health)} of every container of this installation, also those not running."""
+    result = compose(["ps", "--all", "--format", "{{.Service}} {{.State}} {{.Health}}"], values, check=False, capture=True)
     states = {}
     for line in (result.stdout or "").splitlines():
         parts = line.split()
@@ -581,34 +611,76 @@ def service_states(values):
     return states
 
 
-def wait_until_ready(values, timeout=600):
-    """Wait until every started service is healthy (databases, GateKeeper, services, dashboard)."""
+def expected_services(values):
+    """The services this installation runs: the core, the dashboard if wanted, the chosen optional services."""
+    result = compose(["config", "--services"], values, check=False, capture=True)
+    return set((result.stdout or "").split())
+
+
+def restart_counts(values):
+    """{service: how often Docker has restarted its container after a crash}."""
+    ids = compose(["ps", "--all", "-q"], values, check=False, capture=True).stdout.split()
+    if not ids:
+        return {}
+    result = docker_cmd("inspect", "-f", '{{index .Config.Labels "com.docker.compose.service"}} {{.RestartCount}}', *ids)
+    counts = {}
+    for line in result.stdout.splitlines():
+        parts = line.split()
+        if len(parts) == 2 and parts[1].isdigit():
+            counts[parts[0]] = int(parts[1])
+    return counts
+
+
+def last_error(values, service):
+    """The last line of the service's log that names an error, if any."""
+    result = compose(["logs", "--no-color", "--no-log-prefix", "--tail", "60", service], values, check=False, capture=True)
+    lines = [line.strip() for line in ((result.stdout or "") + (result.stderr or "")).splitlines()
+             if re.search(r"error|exception|fatal", line, re.IGNORECASE)]
+    return lines[-1][:300] if lines else ""
+
+
+def wait_until_ready(values, timeout=900):
+    """Wait until every service of this installation runs and is healthy (databases, GateKeeper, services,
+    dashboard). When something a service needs became healthy too late (a slow first start), Docker leaves that
+    service "created"; `up` then runs again, at most three times."""
+    expected = expected_services(values)
     started = time.time()
     last = ""
-    restarting_since = {}
+    first_counts = restart_counts(values)
+    starts_left = 3
     while time.time() - started < timeout:
-        states = service_states(values)
-        pending = [s for s, (state, health) in states.items() if health not in ("healthy", "") or state != "running"]
-        stopped = [s for s, (state, _) in states.items() if state in ("exited", "dead")]
-        for s, (state, _) in states.items():   # a service that keeps crashing shows as "restarting"
-            if state == "restarting":
-                restarting_since.setdefault(s, time.time())
-                if time.time() - restarting_since[s] > 45:
-                    stopped.append(s)
-            else:
-                restarting_since.pop(s, None)
-        if stopped:
-            print(f"\nThese services keep failing: {', '.join(sorted(set(stopped)))}. Their log: {RUN} logs {sorted(set(stopped))[0]}")
+        states = {s: v for s, v in service_states(values).items() if not expected or s in expected}
+        for s in expected - set(states):
+            states[s] = ("missing", "")
+        counts = restart_counts(values)
+        failing = sorted(s for s, (state, _) in states.items() if state in ("exited", "dead")
+                         or counts.get(s, 0) - first_counts.get(s, 0) >= 3)
+        if failing:
+            print(f"\nThese services keep failing: {', '.join(failing)}.")
+            for s in failing:
+                said = last_error(values, s)
+                if said:
+                    print(f"  {s} said: {said}")
+            print(f"Their log: {RUN} logs {failing[0]}")
             return False
+        pending = sorted(s for s, (state, health) in states.items() if state != "running" or health not in ("healthy", ""))
         if states and not pending:
             print("\nEverything is running.")
             return True
+        not_started = [s for s in pending if states[s][0] in ("created", "missing")]
+        starting = [s for s in pending if s not in not_started]
+        if not_started and not starting and starts_left:
+            starts_left -= 1
+            print("  starting: " + ", ".join(not_started))
+            compose(["up", "-d"], values, check=False, capture=True)   # its own output would repeat the list
+            last = ""
+            continue
         text = "waiting for: " + ", ".join(pending)
         if text != last:
             print("  " + text)
             last = text
         time.sleep(5)
-    print(f"\nStill not ready after 10 minutes. See: {RUN} ps  /  {RUN} logs")
+    print(f"\nStill not ready after {timeout // 60} minutes. See: {RUN} ps -a  /  {RUN} logs")
     return False
 
 
@@ -640,10 +712,82 @@ def status(values):
 
 
 def update(values):
-    compose(["pull"], values)
-    compose(["up", "-d", "--remove-orphans"], values)
-    wait_until_ready(values)
-    print_summary(values)
+    if compose(["pull"], values, check=False).returncode != 0:
+        sys.exit("\nThe newest images could not be fetched (see above); nothing was changed.")
+    if not upgrade_gatekeeper_db(values):
+        sys.exit(1)
+    result = compose(["up", "-d", "--remove-orphans"], values, check=False)
+    if result.returncode != 0:
+        print("\nNot everything has started yet (see above). Waiting, and starting the rest again when what it needs is ready:")
+    if wait_until_ready(values):
+        print_summary(values)
+    else:
+        sys.exit(1)
+
+
+# ----------------------------------------------------------------------------------------------- MySQL 8.0 to 8.4
+# Installations set up before 11 December 2026 ran the GateKeeper's database on MySQL 8.0; the GateKeeper now needs
+# 8.4. Before 8.4 starts on that data, the database is saved to backups/ and MySQL 8.0 shuts down slowly and
+# cleanly (innodb_fast_shutdown=0, as MySQL's upgrade guide asks); 8.4 then upgrades the data when it starts.
+# Commands run inside the container, so the password never leaves it.
+AS_ROOT = 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" '
+
+
+def upgrade_gatekeeper_db(values):
+    """True when the start may go ahead (nothing to do, or 8.0 saved and cleanly stopped); False after a problem."""
+    result = compose(["ps", "--all", "--format", "{{.Service}} {{.Image}} {{.ID}}"], values, check=False, capture=True)
+    container = None
+    for line in (result.stdout or "").splitlines():
+        parts = line.split()
+        if len(parts) == 3 and parts[0] == "gatekeeper_db" and parts[1].startswith("mysql:8.0"):
+            container = parts[2]
+    if not container:
+        return True
+
+    def sql(statement):
+        return docker_cmd("exec", container, "sh", "-c", AS_ROOT + f'mysql -uroot -N -e "{statement}"')
+
+    print("\nThe GateKeeper's database runs on MySQL 8.0; the GateKeeper now needs 8.4. Upgrading it:")
+    if docker_cmd("inspect", "-f", "{{.State.Running}}", container).stdout.strip() != "true":
+        docker_cmd("start", container)
+    for _ in range(36):   # up to 3 minutes
+        if sql("select 1").returncode == 0:
+            break
+        time.sleep(5)
+    else:
+        print("  PROBLEM  MySQL 8.0 doesn't answer, so it can't be saved first; nothing was changed.")
+        print(f"           Its log: {RUN} logs gatekeeper_db")
+        return False
+
+    folder = os.path.join(HERE, "backups")
+    os.makedirs(folder, exist_ok=True)
+    if sys.platform != "win32":
+        os.chmod(folder, 0o700)
+    path = os.path.join(folder, time.strftime("gatekeeper-before-mysql-8.4-%Y%m%d-%H%M%S.sql.gz"))
+    dump = subprocess.run(["docker", "exec", container, "sh", "-c", AS_ROOT + "mysqldump -uroot --single-transaction "
+                           "--routines --triggers --events --databases gatekeeper"], capture_output=True, check=False)
+    if dump.returncode != 0 or b"-- Dump completed" not in dump.stdout[-300:]:   # mysqldump's last line
+        said = dump.stderr.decode(errors="replace").strip()[-300:] or "the copy was incomplete"
+        print("  PROBLEM  The GateKeeper's database could not be saved; nothing was changed.")
+        print("           MySQL said: " + said)
+        return False
+    with gzip.open(path, "wb") as out:
+        out.write(dump.stdout)
+    if sys.platform != "win32":
+        os.chmod(path, 0o600)
+    print(f"  ok       Saved: {os.path.relpath(path, HERE)} ({len(dump.stdout) // 1024} KB before compression)")
+
+    slow = sql("set global innodb_fast_shutdown = 0")
+    stop = docker_cmd("stop", "-t", "600", container, timeout=660)
+    code = docker_cmd("inspect", "-f", "{{.State.ExitCode}}", container).stdout.strip()
+    tail = docker_cmd("logs", "--tail", "20", container)
+    if not (slow.returncode == 0 and stop.returncode == 0 and code == "0"
+            and "Shutdown complete" in tail.stdout + tail.stderr):
+        print("  PROBLEM  MySQL 8.0 did not shut down cleanly, so 8.4 was not started on its data.")
+        print(f"           The backup above has everything. Its log: docker logs {container}")
+        return False
+    print("  ok       MySQL 8.0 shut down cleanly; 8.4 upgrades the data when it starts (a minute or two)")
+    return True
 
 
 def examples(values, remove):
@@ -688,6 +832,8 @@ def main(argv):
     elif command == "examples":
         examples(values, remove="--remove" in argv[1:])
     else:
+        if command == "up" and not upgrade_gatekeeper_db(values):
+            sys.exit(1)
         try:
             compose(argv, values, check=False)
         except KeyboardInterrupt:
