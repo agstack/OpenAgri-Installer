@@ -204,6 +204,12 @@ def yes_no(question, default=True):
     return answer.lower().startswith("y")
 
 
+def installation_started(values):
+    """True when this installation has started before: its GateKeeper database exists."""
+    project = derived_environment(values)["COMPOSE_PROJECT_NAME"]
+    return docker_cmd("volume", "inspect", f"{project}_gatekeeper_db_data").returncode == 0
+
+
 def setup(use_defaults):
     if os.environ.get("OPENAGRI_FROM_INSTALLER") != "1":   # install.sh / install.ps1 printed this heading already
         print("Checking this machine:")
@@ -247,22 +253,35 @@ def setup(use_defaults):
             if yes_no(f"   {SERVICE_LABELS[key]}", default_on):
                 chosen.append(key)
         values["SERVICES"] = ",".join(chosen) if chosen else "none"
-        values["ADMIN_USERNAME"] = ask("3. Username of the first account (full rights)", values.get("ADMIN_USERNAME", "admin"))
-        values["ADMIN_EMAIL"] = ask("   Its e-mail address (optional)", values.get("ADMIN_EMAIL", ""))
-        while True:
-            password = ask("4. Its password (at least 8 characters; empty: generate one)", "", secret=True)
-            if not password:
-                password = values.get("ADMIN_PASSWORD") or generate(16)
-                print("   A password was generated; it is shown at the end and kept in .env.")
-                break
-            if len(password) >= 8:
-                break
-            print("   Too short.")
-        values["ADMIN_PASSWORD"] = password
+        if installation_started(values):
+            # The GateKeeper creates the first account from these settings once; answers given now would change
+            # only .env (a new name would even make a second account), so they are not asked again.
+            gatekeeper = derived_environment(values)["PUBLIC_GATEKEEPER_URL"]
+            print(f"3-4. The first account, {values.get('ADMIN_USERNAME', 'admin')}, stays as it is: this installation has started before,\n"
+                  "   and the GateKeeper makes that account from .env only once. To change its password, sign in at\n"
+                  f"   {gatekeeper}admin/password_change/  and put the new one in .env as ADMIN_PASSWORD\n"
+                  f"   ({RUN} examples signs in with it).")
+        else:
+            values["ADMIN_USERNAME"] = ask("3. Username of the first account (full rights)", values.get("ADMIN_USERNAME", "admin"))
+            values["ADMIN_EMAIL"] = ask("   Its e-mail address (optional)", values.get("ADMIN_EMAIL", ""))
+            while True:
+                password = ask("4. Its password (at least 8 characters; empty: generate one)", "", secret=True)
+                if not password:
+                    password = values.get("ADMIN_PASSWORD") or generate(16)
+                    print("   A password was generated; it is shown at the end and kept in .env.")
+                    break
+                if len(password) >= 8:
+                    break
+                print("   Too short.")
+            values["ADMIN_PASSWORD"] = password
         values["ALLOW_REGISTRATION"] = "true" if yes_no("5. May people create their own accounts?", values.get("ALLOW_REGISTRATION", "true") == "true") else "false"
         values["EVALUATION_NOTICE"] = "false"
         values["OPENWEATHERMAP_API_KEY"] = ask("6. OpenWeatherMap API key (the weather service needs one; free at openweathermap.org)", values.get("OPENWEATHERMAP_API_KEY", ""))
         values["MAPBOX_TOKEN"] = ask("7. Mapbox public token (optional, for satellite pictures)", values.get("MAPBOX_TOKEN", ""))
+        if (values["OPENWEATHERMAP_API_KEY"] and "weather" not in selected_services(values)
+                and yes_no("   The weather service is off. Switch it on now?", True)):
+            chosen = selected_services(values) + ["weather"]
+            values["SERVICES"] = ",".join(s for s in OPTIONAL_SERVICES if s in chosen)
 
     if "weather" in selected_services(values) and not values.get("OPENWEATHERMAP_API_KEY"):
         print("\nNo OpenWeatherMap API key. The weather service can run without one, but its forecasts, spray and "
@@ -271,8 +290,7 @@ def setup(use_defaults):
         if not keep:
             remaining = [s for s in selected_services(values) if s != "weather"]
             values["SERVICES"] = ",".join(remaining) if remaining else "none"
-            print("   Left out. To add it later: put the key in .env as OPENWEATHERMAP_API_KEY, add weather to SERVICES, "
-                  f"and run  {RUN} update")
+            print(f"   Left out. To add it later, run  {RUN} setup  again and give the key (Enter keeps every other answer).")
     write_env(values)
     print(f"\nSettings written to {ENV_FILE}" + (" (readable by you only)." if sys.platform != "win32" else "."))
     print("Checking the settings:")

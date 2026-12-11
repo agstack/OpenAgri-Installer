@@ -121,7 +121,7 @@ shows what it found and asks first); `python3 openagri.py down -v` removes the w
 | `python3 openagri.py logs -f gatekeeper` | Follow a service's log (`gatekeeper`, `farmcalendar`, `userdashboard`, `weathersrv`, `pdm`, `irrigation`, `reporting`) |
 | `python3 openagri.py down` | Stop everything (data is kept) |
 | `python3 openagri.py up -d` | Start again, or apply a changed `.env` |
-| `python3 openagri.py setup` | Change the answers; existing values are the defaults |
+| `python3 openagri.py setup` | Change the answers, or add a key later; existing values are the defaults (see Changing settings) |
 
 Anything after `openagri.py` that it doesn't know is passed to `docker compose` with the right files, so every
 compose command works (`ps`, `restart pdm`, `exec farmcalendar_db psql -U openagri farmcalendar`, ...).
@@ -142,6 +142,16 @@ needs 8.4. The first `update` (or `setup`, or `up`) with the newest installer sa
 upgrades the data (a minute or two). If the copy or the shutdown fails, it stops and changes nothing.
 
 ## Changing settings
+
+The easy way, also to add an OpenWeatherMap key or a Mapbox token later: run `python3 openagri.py setup` again.
+Every current answer is offered as the default (Enter keeps it), and setup restarts what changed. Given an
+OpenWeatherMap key while the weather service is off, it offers to switch the service on.
+
+Once the installation has started, setup no longer asks for the first account's username and password: the
+GateKeeper makes that account from `.env` only once, so new answers would change nothing. To change its password,
+sign in at the GateKeeper's `admin/password_change/` page (http://localhost:8001/admin/password_change/ on this
+machine, `https://gk.your-domain/admin/password_change/` with a domain) and put the new one in `.env` as
+`ADMIN_PASSWORD`, which `python3 openagri.py examples` uses to sign in.
 
 `.env` holds the few values that are specific to your installation. Change one and run
 `python3 openagri.py up -d`. Every other setting of every service has a default inside the service; to change
