@@ -135,7 +135,12 @@ python3 openagri.py update
 ```
 
 `git pull` brings the newest installer, `update` the newest images; it restarts what changed and waits until
-everything is healthy.
+everything is healthy. New images are published a few minutes after each change, when GitHub has built them.
+
+Platform admins see in the dashboard when a newer version is available: a notice in the bell, and under
+*Settings*, *Installation* the version each part runs. The dashboard only says so; updating stays here, on the
+server (the GateKeeper asks GitHub for the latest builds at most every 6 hours; `CHECK_FOR_UPDATES=false` in
+`.env` switches that off).
 
 Installations set up before 11 December 2026 run the GateKeeper's database on MySQL 8.0; the GateKeeper now
 needs 8.4. The first `update` (or `setup`, or `up`) with the newest installer saves that database to
@@ -172,6 +177,7 @@ one, add a line to `.env`; `setup` keeps such lines when it runs again. The comm
 | `SAMPLE_FARM_FOR_NEW_ACCOUNTS=true` | `false` | Give every new account an example farm and parcel |
 | `EVALUATION_NOTICE=true` | `false` | Show the "evaluation service" notice and a privacy page (for demos) |
 | `DEMO_USERNAME`, `DEMO_PASSWORD` | empty | A demo account offered on the sign-in page |
+| `CHECK_FOR_UPDATES=false` | `true` | The GateKeeper no longer asks GitHub for newer builds; *Settings*, *Installation* still shows the versions running |
 | `OPERATOR_MESSAGE=Maintenance on Friday 18:00` | empty | A short message shown to everyone signed in, in the dashboard's notices (the bell); `update` applies a change |
 | `IMAGE_TAG=v1.2.0` | `latest` | Run a specific release of the images |
 | `LOG_LEVEL=DEBUG` | `INFO` | Log level of the services |

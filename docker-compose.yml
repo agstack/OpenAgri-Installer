@@ -74,6 +74,8 @@ services:
       GK_ALLOW_REGISTRATION: ${ALLOW_REGISTRATION:-true}
       GK_OPERATOR_MESSAGE: ${OPERATOR_MESSAGE:-}
       GK_PROVISION_SAMPLE_FARM_ON_REGISTRATION: ${SAMPLE_FARM_FOR_NEW_ACCOUNTS:-false}
+      # Whether the GateKeeper asks GitHub (at most every 6 hours) for newer builds, for the dashboard's notice.
+      GK_CHECK_FOR_UPDATES: ${CHECK_FOR_UPDATES:-true}
       # The services the GateKeeper may forward to; any other address is refused.
       GK_ALLOWED_UPSTREAMS: http://farmcalendar:8002/,http://weathersrv:8004/,http://pdm:8003/,http://irrigation:8005/,http://reporting:8006/
       GK_ALLOW_HTTP_UPSTREAMS: "true"
