@@ -276,21 +276,18 @@ def setup(use_defaults):
             values["ADMIN_PASSWORD"] = password
         values["ALLOW_REGISTRATION"] = "true" if yes_no("5. May people create their own accounts?", values.get("ALLOW_REGISTRATION", "true") == "true") else "false"
         values["EVALUATION_NOTICE"] = "false"
-        values["OPENWEATHERMAP_API_KEY"] = ask("6. OpenWeatherMap API key (the weather service needs one; free at openweathermap.org)", values.get("OPENWEATHERMAP_API_KEY", ""))
-        values["MAPBOX_TOKEN"] = ask("7. Mapbox public token (optional, for satellite pictures)", values.get("MAPBOX_TOKEN", ""))
+        values["OPENWEATHERMAP_API_KEY"] = ask("6. OpenWeatherMap API key for the weather service (free at openweathermap.org;\n"
+                                               "   empty: add it later in the dashboard, Settings, Installation)", values.get("OPENWEATHERMAP_API_KEY", ""))
+        values["MAPBOX_TOKEN"] = ask("7. Mapbox public token for satellite pictures (optional; can also be added later there)", values.get("MAPBOX_TOKEN", ""))
         if (values["OPENWEATHERMAP_API_KEY"] and "weather" not in selected_services(values)
                 and yes_no("   The weather service is off. Switch it on now?", True)):
             chosen = selected_services(values) + ["weather"]
             values["SERVICES"] = ",".join(s for s in OPTIONAL_SERVICES if s in chosen)
 
     if "weather" in selected_services(values) and not values.get("OPENWEATHERMAP_API_KEY"):
-        print("\nNo OpenWeatherMap API key. The weather service can run without one, but its forecasts, spray and "
-              "flight\nconditions come from OpenWeatherMap, so the dashboard would show them as unavailable until a key is added.")
-        keep = False if use_defaults else yes_no("   Install the weather service anyway?", False)
-        if not keep:
-            remaining = [s for s in selected_services(values) if s != "weather"]
-            values["SERVICES"] = ",".join(remaining) if remaining else "none"
-            print(f"   Left out. To add it later, run  {RUN} setup  again and give the key (Enter keeps every other answer).")
+        print("\nNo OpenWeatherMap API key yet: the weather service is installed, and its forecasts, spray and flight conditions\n"
+              "show as unavailable until a key is added. Add one in the dashboard, signed in with the first account:\n"
+              "Settings, Installation (it is used within 5 minutes, without a restart).")
     write_env(values)
     print(f"\nSettings written to {ENV_FILE}" + (" (readable by you only)." if sys.platform != "win32" else "."))
     print("Checking the settings:")

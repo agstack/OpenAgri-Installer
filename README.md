@@ -87,8 +87,9 @@ also works without the installer (it can't report a missing Python, though).
 4. Its password (or let one be generated).
 5. Whether people may create their own accounts.
 6. An OpenWeatherMap API key (free at https://openweathermap.org/api): the weather service's forecasts come
-   from OpenWeatherMap. Without a key you are asked whether to install that service anyway; it can be added later.
-7. A Mapbox token for satellite pictures, optional.
+   from OpenWeatherMap. It can be left empty and added later in the dashboard (see Changing settings); until then
+   the weather pages say the key is missing.
+7. A Mapbox token for satellite pictures, optional; it too can be added later in the dashboard.
 
 It writes the answers and the generated secrets to `.env`, starts everything, waits until every part is healthy,
 and prints the address to open and the sign-in. The first start downloads about 2 GB of images.
@@ -143,9 +144,15 @@ upgrades the data (a minute or two). If the copy or the shutdown fails, it stops
 
 ## Changing settings
 
-The easy way, also to add an OpenWeatherMap key or a Mapbox token later: run `python3 openagri.py setup` again.
-Every current answer is offered as the default (Enter keeps it), and setup restarts what changed. Given an
-OpenWeatherMap key while the weather service is off, it offers to switch the service on.
+**Keys** (an OpenWeatherMap API key, a Mapbox public token): sign in to the dashboard with the first account (or
+any platform administrator) and open *Settings*, *Installation*. Paste a key and save: the weather service uses it
+within 5 minutes and the maps at once, without a restart. A saved key is never shown again, only its last four
+characters; the GateKeeper keeps the OpenWeatherMap key encrypted and gives it only to the services' account. A key
+saved there takes precedence over the one in `.env`; *Remove* returns to that one.
+
+Everything else, the easy way: run `python3 openagri.py setup` again. Every current answer is offered as the
+default (Enter keeps it), and setup restarts what changed. Given an OpenWeatherMap key while the weather service is
+off, it offers to switch the service on.
 
 Once the installation has started, setup no longer asks for the first account's username and password: the
 GateKeeper makes that account from `.env` only once, so new answers would change nothing. To change its password,
