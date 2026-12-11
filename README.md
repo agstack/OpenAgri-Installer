@@ -38,6 +38,9 @@ checked as configuration only, not yet on a live domain.
 
 ## Install
 
+On a Mac, run `xcode-select --install` first if `git --version` doesn't print a version: macOS's git and
+python3 come with Apple's developer tools.
+
 On Linux or macOS:
 
 ```bash
