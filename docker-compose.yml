@@ -7,12 +7,17 @@
 #
 # Core services (always on): gatekeeper and farmcalendar, with their databases.
 # Chosen in .env (profiles): the dashboard (DASHBOARD=true/false) and SERVICES: weather, pdm, irrigation, reporting.
+#
+# Health checks have long start periods on purpose: a service counts as healthy as soon as a check passes, so
+# they cost nothing on a fast machine and give a slow first start (a laptop, a database upgrade) time.
 
 services:
 
   # ---------------------------------------------------------------- GateKeeper: accounts, sign-in, API gateway
   gatekeeper_db:
-    image: mysql:8.0
+    # 8.4: the GateKeeper needs it (Django 6.1). Installations set up with 8.0 (before 11 December 2026) are
+    # upgraded by `openagri.py update` (or setup, or up): a backup first, then a clean shutdown of 8.0.
+    image: mysql:8.4
     restart: unless-stopped
     environment:
       MYSQL_DATABASE: gatekeeper
@@ -21,21 +26,22 @@ services:
       MYSQL_ROOT_PASSWORD: ${GATEKEEPER_DB_PASSWORD}
     command:
       - --innodb_buffer_pool_size=128M
-      - --innodb_log_file_size=64M
+      - --innodb_redo_log_capacity=128M
       - --max_connections=25
       - --table_open_cache=200
       - --tmp_table_size=16M
       - --max_heap_table_size=16M
       - --performance_schema=OFF
       - --skip-name-resolve
-      - --default-authentication-plugin=mysql_native_password
+      # Accounts made by 8.0 here used this sign-in method; 8.4 accepts it only when it is switched on.
+      - --mysql-native-password=ON
     healthcheck:
       # Over TCP: MySQL answers on its socket a while before it accepts connections from other containers.
       test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
       interval: 10s
       timeout: 5s
       retries: 5
-      start_period: 20s
+      start_period: 120s
     volumes:
       - gatekeeper_db_data:/var/lib/mysql
 
@@ -78,7 +84,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 6
-      start_period: 40s
+      start_period: 180s
     volumes:
       - gatekeeper_static:/static
       - gatekeeper_media:/media
@@ -97,7 +103,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
-      start_period: 10s
+      start_period: 60s
     volumes:
       - farmcalendar_db_data:/var/lib/postgresql/data
 
@@ -137,7 +143,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 6
-      start_period: 40s
+      start_period: 180s
 
   # ---------------------------------------------------------------- User Dashboard: the web application
   userdashboard:
@@ -177,7 +183,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
-      start_period: 10s
+      start_period: 60s
     volumes:
       - weather_db_data:/data/db
 
@@ -218,7 +224,7 @@ services:
       interval: 10s
       timeout: 6s
       retries: 6
-      start_period: 40s
+      start_period: 180s
 
   # ---------------------------------------------------------------- Pest and Disease (optional): risk forecasts, degree days
   pdm_db:
@@ -234,7 +240,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
-      start_period: 10s
+      start_period: 60s
     volumes:
       - pdm_db_data:/var/lib/postgresql/data
 
@@ -266,7 +272,7 @@ services:
       interval: 10s
       timeout: 6s
       retries: 6
-      start_period: 40s
+      start_period: 180s
 
   # ---------------------------------------------------------------- Irrigation (optional): crop water need, soil moisture
   irrigation_db:
@@ -282,7 +288,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
-      start_period: 10s
+      start_period: 60s
     volumes:
       - irrigation_db_data:/var/lib/postgresql/data
 
@@ -314,7 +320,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 6
-      start_period: 40s
+      start_period: 180s
 
   # ---------------------------------------------------------------- Reporting (optional): PDF reports
   reportingdb:
@@ -330,7 +336,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
-      start_period: 10s
+      start_period: 60s
     volumes:
       - reporting_db_data:/var/lib/postgresql/data
 
@@ -367,7 +373,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 6
-      start_period: 40s
+      start_period: 180s
 
 volumes:
   gatekeeper_db_data:

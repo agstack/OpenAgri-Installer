@@ -68,7 +68,7 @@ missing, then starts `python3 openagri.py setup`, which checks the rest:
 |---|---|
 | A 64-bit system | Stops: the images exist for 64-bit Intel/AMD and 64-bit ARM only |
 | Docker installed, with the compose plugin 2 or newer | Stops, with the install page for this system |
-| Docker running, and usable by this account | Stops, with the command that starts it or gives the account access |
+| Docker running, and usable by this account | Not running: asks whether to start it (Docker Desktop, or `sudo systemctl start docker`) and waits up to 3 minutes; otherwise stops with the command that starts it. No access: stops with the command that gives the account access |
 | Python 3.8 or newer | Stops, with how to install it |
 | Docker runs 64-bit Linux containers | Stops (a 32-bit Docker; Docker Desktop in Windows-containers mode) |
 | Memory for Docker (4 GB), free disk where Docker keeps its images (10 GB) | Warns and goes on |
@@ -125,6 +125,21 @@ shows what it found and asks first); `python3 openagri.py down -v` removes the w
 
 Anything after `openagri.py` that it doesn't know is passed to `docker compose` with the right files, so every
 compose command works (`ps`, `restart pdm`, `exec farmcalendar_db psql -U openagri farmcalendar`, ...).
+
+## Updating
+
+```bash
+git pull
+python3 openagri.py update
+```
+
+`git pull` brings the newest installer, `update` the newest images; it restarts what changed and waits until
+everything is healthy.
+
+Installations set up before 11 December 2026 run the GateKeeper's database on MySQL 8.0; the GateKeeper now
+needs 8.4. The first `update` (or `setup`, or `up`) with the newest installer saves that database to
+`backups/gatekeeper-before-mysql-8.4-<time>.sql.gz`, shuts MySQL 8.0 down cleanly and starts 8.4, which
+upgrades the data (a minute or two). If the copy or the shutdown fails, it stops and changes nothing.
 
 ## Changing settings
 

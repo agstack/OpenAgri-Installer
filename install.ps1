@@ -6,8 +6,9 @@
 # ("-ExecutionPolicy Bypass" applies to this one run only: by default Windows runs no downloaded scripts.)
 #
 # It checks Docker first, then Python, and installs nothing itself: when something is missing it says how to
-# install it and stops. When all is there it starts  py openagri.py setup , which checks the rest (processor,
-# memory, ports, domain names). Afterwards use  py openagri.py <command> .
+# install it and stops; when Docker Desktop is installed but not running, it offers to start it. When all is
+# there it starts  py openagri.py setup , which checks the rest (processor, memory, ports, domain names).
+# Afterwards use  py openagri.py <command> .
 param([switch]$Defaults)
 
 Set-Location -LiteralPath $PSScriptRoot
@@ -15,6 +16,34 @@ $script:problems = 0
 function Ok($text)      { Write-Host ("  {0,-8} {1}" -f "ok", $text) }
 function Problem($text) { Write-Host ("  {0,-8} {1}" -f "PROBLEM", $text); $script:problems++ }
 function Hint($text)    { Write-Host ("  {0,-8} {1}" -f "", $text) }
+
+# Docker Desktop is installed but not running: offer to start it, then wait until it answers (at most 3 minutes).
+# Only when someone can answer (a console window, input not redirected).
+function Start-DockerDesktop {
+    $exe = [IO.Path]::Combine($env:ProgramFiles, "Docker", "Docker", "Docker Desktop.exe")
+    if (-not $env:ProgramFiles -or -not (Test-Path -LiteralPath $exe)) { return $false }
+    if ([Console]::IsInputRedirected) { return $false }
+    $answer = Read-Host ("  {0,-8} {1}" -f "", "Docker is not running. Start Docker Desktop now? [Y/n]")
+    if ($answer -and $answer -notmatch '^[Yy]') { return $false }
+    try {
+        Start-Process -FilePath $exe -ErrorAction Stop
+    } catch {
+        Hint "Docker Desktop didn't start: $($_.Exception.Message)"
+        return $false
+    }
+    $waiting = "Waiting for Docker (at most 3 minutes; if Docker Desktop asks something, answer it there) "
+    Write-Host -NoNewline ("  {0,-8} {1}" -f "", $waiting)
+    for ($waited = 0; $waited -lt 180; $waited += 5) {
+        $reply = (& docker info 2>&1 | Out-String)
+        if ($LASTEXITCODE -eq 0) { Write-Host " started"; return $true }
+        if ($reply -match "denied") { Write-Host ""; return $true }   # running; the check below says the rest
+        Write-Host -NoNewline "."
+        Start-Sleep -Seconds 5
+    }
+    Write-Host ""
+    Hint "Docker didn't answer within 3 minutes."
+    return $false
+}
 
 Write-Host "OpenAgri installer"
 Write-Host ""
@@ -43,7 +72,12 @@ if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
     }
 
     $output = (& docker info 2>&1 | Out-String)
-    if ($LASTEXITCODE -eq 0) {
+    $running = ($LASTEXITCODE -eq 0)
+    if (-not $running -and $output -notmatch "denied" -and (Start-DockerDesktop)) {
+        $output = (& docker info 2>&1 | Out-String)
+        $running = ($LASTEXITCODE -eq 0)
+    }
+    if ($running) {
         $engine = "$(& docker version --format '{{.Server.Os}}' 2>$null)".Trim()
         if ($engine -eq "windows") {
             Problem "Docker Desktop runs Windows containers; OpenAgri's are Linux containers"
