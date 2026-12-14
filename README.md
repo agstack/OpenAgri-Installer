@@ -298,8 +298,8 @@ image that another project on the machine still uses; the next installation down
 
 ## Where the parts come from
 
-The images are built from the OpenAgri repositories on GitHub (https://github.com/openagri-eu and
-https://github.com/agstack#openagri-platform), published at `ghcr.io/openagri-eu/`. This repository replaces
+The code of every part is at AgStack on GitHub (https://github.com/agstack#openagri-platform); the images are
+built from it and published at `ghcr.io/openagri-eu/`. This repository replaces
 the earlier `OpenAgri-Bootstrap-Deployment`, which needed about ninety settings to be filled in by hand.
 
 ## Licence
