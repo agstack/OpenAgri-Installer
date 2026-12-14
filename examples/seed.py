@@ -24,6 +24,7 @@ import os
 import re
 import sys
 import time
+import uuid
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -464,6 +465,9 @@ def _rings_overlap(a, b):
 
 
 EPPO_CODE = re.compile(r'[A-Z0-9]{5,6}')
+# The Pest and Disease service's namespace for model_uuid (models/provenance.py there): shipped and example models get
+# uuid5(MODEL_NAMESPACE, "<kind>:<names>"), the same on every installation.
+MODEL_NAMESPACE = uuid.UUID('ab8e2243-6d95-5903-a748-56706d079807')
 MAX_FARM_SPREAD_KM = 15
 HEX_COLOUR = re.compile(r'#[0-9A-Fa-f]{6}')
 DATASET_NAME = re.compile(r'[\w -]+')
@@ -806,6 +810,8 @@ def validate_seed(geometry, sensor_rows, sensor_problems):
         where = 'GDD pest %s' % p['name']
         if not p['name'].strip() or not (p.get('description') or '').strip():
             bad('%s: name and description must not be empty' % where)
+        if not all(str(p.get(k, data.EXAMPLE_SOURCE.get(k)) or '').strip() for k in ('author', 'citation')):
+            bad('%s: author and citation must not be empty (the service requires both)' % where)
         if not EPPO_CODE.fullmatch(p['eppo_code']):
             bad('%s: EPPO code %s must be 5-6 capitals or digits' % (where, p['eppo_code']))
         if not isinstance(p['base_gdd'], int) or not -10 <= p['base_gdd'] <= 40:
@@ -1532,6 +1538,10 @@ class Seeder:
             body = {'name': p['name'], 'eppo_code': p['eppo_code'], 'base_gdd': p['base_gdd'],
                     'description': p['description'],
                     'gdd_points': [{'start': s, 'end': e, 'descriptor': d} for s, e, d in p['gdd_points']]}
+            # Who made the pest's model and where its values come from (the service requires both), and the
+            # model_uuid the service gives these pests, so it is the same on every installation.
+            body.update({k: p.get(k, data.EXAMPLE_SOURCE[k]) for k in data.EXAMPLE_SOURCE})
+            body['model_uuid'] = str(uuid.uuid5(MODEL_NAMESPACE, 'disease:%s:%s' % (p['eppo_code'], p['name'])))
             result = self.client.post(PDM + 'disease/', body, what='Creating GDD pest "%s"' % p['name'])
             self.log.created('pdm', 'gdd pest', p['eppo_code'], (result or {}).get('id'), p['name'])
 

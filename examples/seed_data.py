@@ -1101,7 +1101,17 @@ build_milk_records()
 # ---------------------------------------------------------------------------------------------
 # Pest and Disease: GDD pests (replace whatever is there)
 # Typical literature values; see README.md for the assumptions (worth an agronomist's review).
+# Each is sent with who made it and where its values come from (the service requires both), as an example, not a
+# reviewed model; its model_uuid is the one the service gives these pests (uuid5 of "disease:<EPPO code>:<name>").
 # ---------------------------------------------------------------------------------------------
+
+EXAMPLE_SOURCE = dict(
+    author='OpenAgri example data',
+    citation=('Typical values from the literature, picked to show how the OpenAgri Pest and Disease service works '
+              '(OpenAgri Installer example data); not a reviewed model.'),
+    validation_status='unknown',
+    validation_note='An example for demonstration, not for advice.',
+)
 
 GDD_PESTS = [
     dict(name='Olive fruit fly', eppo_code='DACUOL', base_gdd=9,
@@ -1121,6 +1131,8 @@ GDD_PESTS = [
     dict(name='Tomato leaf miner', eppo_code='GNORAB', base_gdd=8,
          description=('Tuta absoluta. Degree-days above 8 °C per generation: egg about 104, larva about 239, '
                       'pupa about 117 (Barrientos et al. 1998).'),
+         citation=('Degree-days per stage from Barrientos et al. (1998); OpenAgri Installer example data, '
+                   'not a reviewed model.'),
          gdd_points=[(0, 104, 'Eggs'), (104, 343, 'Larvae mining leaves and fruit'),
                      (343, 460, 'Pupae; next generation emerges at about 460'),
                      (460, 920, 'Second generation'), (920, 1380, 'Third generation')]),
