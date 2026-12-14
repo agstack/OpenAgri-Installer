@@ -20,14 +20,49 @@ Every part runs as a Docker container from the published images; nothing is buil
 
 - A 64-bit machine with **Docker** and its compose plugin (version 2 or newer):
   - Linux, also a Raspberry Pi 3, 4 or 5 with the 64-bit Raspberry Pi OS: Docker Engine, https://docs.docker.com/engine/install/
-  - macOS or Windows: Docker Desktop (on Windows with WSL 2, in its usual Linux-containers mode)
+  - macOS or Windows: Docker Desktop (on Windows with WSL 2, in its usual Linux-containers mode; from the command
+    line, see *On Windows, from PowerShell* below)
 - **Python 3.8 or newer** for the `openagri.py` command (present on most Linux systems and on macOS with the
   developer tools; on Windows from https://www.python.org/downloads/windows/).
+- **git**, to download the installer and later update it with one command (recommended; without it, see
+  *Without git* under *Install*). `git --version` prints a version when it is there. To install it:
+  - Windows, in PowerShell: `winget install --id Git.Git -e --source winget`, then close PowerShell and open a
+    new window (the one already open doesn't find git yet); or the installer from https://git-scm.com/download/win
+  - Ubuntu or Debian: `sudo apt install git`; Fedora: `sudo dnf install git`
+  - macOS: `xcode-select --install`, which brings git and python3 with Apple's developer tools
 - 4 GB of memory and 10 GB of free disk.
 - For a public installation: a **domain name** with two DNS records pointing at the server, `your-domain`
   and `gk.your-domain`, and ports **80 and 443** open. Certificates come from Let's Encrypt automatically.
 
 The installer checks all of this before it changes anything, and says how to install what is missing.
+
+**On Windows, from PowerShell.** Docker Desktop, WSL 2 (which Docker Desktop needs), Python and git can all be
+installed with `winget`, in this order, in a PowerShell window opened with *Run as administrator*:
+
+1. WSL 2, then restart Windows:
+   ```powershell
+   wsl --install --no-distribution
+   ```
+   (If that option isn't recognised, `wsl --install`.)
+2. Docker Desktop (about 600 MB), then sign out of Windows and back in, so that the account's new membership of
+   the `docker-users` group takes effect; then start Docker Desktop once from the Start menu and accept its terms
+   (a Docker account isn't needed):
+   ```powershell
+   winget install -e --id Docker.DockerDesktop
+   ```
+3. Python and git:
+   ```powershell
+   winget install -e --id Python.Python.3.12
+   winget install --id Git.Git -e --source winget
+   ```
+4. Open a new PowerShell window (it needn't be an administrator's): only a new window finds the programs just
+   installed. Continue with *Install*.
+
+WSL 2 needs virtualisation: on a PC it is switched on in the BIOS (usually already); in a virtual machine the host
+must allow nested virtualisation, or Docker Desktop doesn't start. Docker Desktop is free for personal use,
+education, non-commercial open source and businesses with fewer than 250 employees and less than $10 million in
+annual revenue; larger companies and government bodies need a paid Docker subscription
+(https://docs.docker.com/subscription-billing/desktop-license/). On Linux, Docker Engine has no such terms.
 
 **Where it has been tested.** On Linux: Kubuntu 24.04.5 LTS (x86_64, Linux 6.8), the full installation in
 localhost mode (6 December 2026) and the installer with its checks, including the failure cases (9 December
@@ -38,13 +73,17 @@ checked as configuration only, not yet on a live domain.
 
 ## Install
 
-On a Mac, run `xcode-select --install` first if `git --version` doesn't print a version: macOS's git and
-python3 come with Apple's developer tools.
+There are two ways to get the installer, with git or without it; both install the same. With git, updating later
+is one command.
+
+### With git
+
+If `git --version` doesn't print a version, install git first (see *What you need*) or use *Without git* below.
 
 On Linux or macOS:
 
 ```bash
-git clone https://github.com/openagri-eu/OpenAgri-Installer.git
+git clone https://github.com/agstack/OpenAgri-Installer.git
 cd OpenAgri-Installer
 ./install.sh
 ```
@@ -52,14 +91,33 @@ cd OpenAgri-Installer
 On Windows, in PowerShell:
 
 ```powershell
-git clone https://github.com/openagri-eu/OpenAgri-Installer.git
+git clone https://github.com/agstack/OpenAgri-Installer.git
 cd OpenAgri-Installer
 powershell -ExecutionPolicy Bypass -File install.ps1
 ```
 
-(`-ExecutionPolicy Bypass` applies to this one run: Windows runs no downloaded scripts otherwise. Without git,
-download the ZIP from GitHub and unpack it; on Linux or macOS then start `sh install.sh`. On Windows, every command below is `py openagri.py ...` instead of
-`python3 openagri.py ...`.)
+### Without git
+
+Download the installer as a ZIP file and unpack it; the folder it unpacks to is called `OpenAgri-Installer-main`.
+On Windows, in PowerShell:
+
+```powershell
+Invoke-WebRequest https://github.com/agstack/OpenAgri-Installer/archive/refs/heads/main.zip -OutFile OpenAgri-Installer.zip -UseBasicParsing
+Expand-Archive OpenAgri-Installer.zip -DestinationPath .
+cd OpenAgri-Installer-main
+powershell -ExecutionPolicy Bypass -File install.ps1
+```
+
+On Linux or macOS, download it from https://github.com/agstack/OpenAgri-Installer (*Code*, *Download ZIP*),
+unpack it, and start `sh install.sh` in the `OpenAgri-Installer-main` folder.
+
+The folder's name doesn't matter: the installation is always called `openagri`, and its data is kept by Docker,
+not in the folder. Updating works a little differently without git (see *Updating*).
+
+### What the installer does
+
+(`-ExecutionPolicy Bypass` applies to this one run: Windows runs no downloaded scripts otherwise. On Windows,
+every command below is `py openagri.py ...` instead of `python3 openagri.py ...`.)
 
 The installer installs nothing itself. It checks this machine first and stops with a hint when something is
 missing, then starts `python3 openagri.py setup`, which checks the rest:
@@ -67,7 +125,7 @@ missing, then starts `python3 openagri.py setup`, which checks the rest:
 | Checked | When it fails |
 |---|---|
 | A 64-bit system | Stops: the images exist for 64-bit Intel/AMD and 64-bit ARM only |
-| Docker installed, with the compose plugin 2 or newer | Stops, with the install page for this system |
+| Docker installed, with the compose plugin 2 or newer | Stops, with the install page for this system. On Windows, a window opened before Docker Desktop was installed doesn't find it yet: the installer then uses it from Docker Desktop's folder for that run and says to open a new window before using `py openagri.py` |
 | Docker running, and usable by this account | Not running: asks whether to start it (Docker Desktop, or `sudo systemctl start docker`) and waits up to 3 minutes; otherwise stops with the command that starts it. No access: stops with the command that gives the account access |
 | Python 3.8 or newer | Stops, with how to install it |
 | Docker runs 64-bit Linux containers | Stops (a 32-bit Docker; Docker Desktop in Windows-containers mode) |
@@ -129,6 +187,8 @@ compose command works (`ps`, `restart pdm`, `exec farmcalendar_db psql -U openag
 
 ## Updating
 
+With git, in the installer's folder:
+
 ```bash
 git pull
 python3 openagri.py update
@@ -136,6 +196,21 @@ python3 openagri.py update
 
 `git pull` brings the newest installer, `update` the newest images; it restarts what changed and waits until
 everything is healthy. New images are published a few minutes after each change, when GitHub has built them.
+
+Without git, download the newest ZIP and unpack it over the old folder, replacing its files, then run `update`
+in it. What `setup` wrote (`.env` with your settings and passwords, and `backups`) isn't in the ZIP, so it stays.
+On Windows, in PowerShell, in the folder that holds `OpenAgri-Installer-main`:
+
+```powershell
+Invoke-WebRequest https://github.com/agstack/OpenAgri-Installer/archive/refs/heads/main.zip -OutFile OpenAgri-Installer.zip -UseBasicParsing
+Expand-Archive OpenAgri-Installer.zip -DestinationPath . -Force
+cd OpenAgri-Installer-main
+py openagri.py update
+```
+
+On Linux or macOS, `unzip -o OpenAgri-Installer.zip` replaces the files the same way. Unpack it over the old
+folder rather than into a new one: a new folder has no `.env`, and `setup` there would start an installation
+with new passwords that don't open the existing databases.
 
 Platform admins see in the dashboard when a newer version is available: a notice in the bell, and under
 *Settings*, *Installation* the version each part runs. The dashboard only says so; updating stays here, on the

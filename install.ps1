@@ -55,13 +55,28 @@ if (-not [Environment]::Is64BitOperatingSystem) {
 }
 
 # 2. Docker Desktop, its compose plugin (version 2 or newer), and a running engine with Linux containers.
+# A window opened before Docker Desktop was installed (or before signing out and in since) doesn't find the docker
+# command yet. Then it is used from Docker Desktop's folder for this run; the setup started below inherits that.
+$dockerBin = $null
+if ($env:ProgramFiles) { $dockerBin = [IO.Path]::Combine($env:ProgramFiles, "Docker", "Docker", "resources", "bin") }
+$dockerFromFolder = $false
+if (-not (Get-Command docker -ErrorAction SilentlyContinue) -and $dockerBin -and
+        (Test-Path -LiteralPath (Join-Path $dockerBin "docker.exe"))) {
+    $env:Path = "$dockerBin;$env:Path"
+    $dockerFromFolder = $true
+}
 if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
     Problem "Docker not found"
     Hint "Install Docker Desktop: https://docs.docker.com/desktop/setup/install/windows-install/"
     Hint "(it needs WSL 2; if Docker Desktop asks for it, run: wsl --install)"
+    Hint "Just installed it? Close this window, open a new one (or sign out and in), and run install.ps1 again."
 } else {
     $version = "$(& docker --version 2>$null)" -replace '^Docker version ([^,]+).*$', '$1'
     Ok "Docker $version"
+    if ($dockerFromFolder) {
+        Hint "Docker Desktop is installed, but this window doesn't find it yet; it is used from its folder"
+        Hint "for this run. Before using  py openagri.py  later, open a new window (or sign out and in)."
+    }
 
     $compose = "$(& docker compose version --short 2>$null)".Trim() -replace '^v', ''
     if ($compose -match '^(\d+)\.' -and [int]$Matches[1] -ge 2) {
@@ -130,4 +145,10 @@ $setup = @("openagri.py", "setup")
 if ($Defaults) { $setup += "--defaults" }
 $rest = @($python | Select-Object -Skip 1)
 & $python[0] @rest @setup
-exit $LASTEXITCODE
+$code = $LASTEXITCODE
+if ($dockerFromFolder) {
+    Write-Host ""
+    Write-Host "This window doesn't find Docker by itself yet: open a new window (or sign out and in) before using"
+    Write-Host "py openagri.py ."
+}
+exit $code
