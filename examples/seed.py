@@ -812,6 +812,9 @@ def validate_seed(geometry, sensor_rows, sensor_problems):
             bad('%s: name and description must not be empty' % where)
         if not all(str(p.get(k, data.EXAMPLE_SOURCE.get(k)) or '').strip() for k in ('author', 'citation')):
             bad('%s: author and citation must not be empty (the service requires both)' % where)
+        for k in ('citation', 'validation_note'):
+            if len(str(p.get(k, data.EXAMPLE_SOURCE.get(k)) or '')) > 500:
+                bad('%s: %s longer than 500 characters (the service\'s limit)' % (where, k))
         if not EPPO_CODE.fullmatch(p['eppo_code']):
             bad('%s: EPPO code %s must be 5-6 capitals or digits' % (where, p['eppo_code']))
         if not isinstance(p['base_gdd'], int) or not -10 <= p['base_gdd'] <= 40:

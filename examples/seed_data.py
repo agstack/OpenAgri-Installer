@@ -1100,9 +1100,11 @@ build_milk_records()
 
 # ---------------------------------------------------------------------------------------------
 # Pest and Disease: GDD pests (replace whatever is there)
-# Typical literature values; see README.md for the assumptions (worth an agronomist's review).
-# Each is sent with who made it and where its values come from (the service requires both), as an example, not a
-# reviewed model; its model_uuid is the one the service gives these pests (uuid5 of "disease:<EPPO code>:<name>").
+# Stages from published sources, checked on 14 December 2026 (OpenAgri change records); each pest names its
+# sources in its citation and says in its validation note what matches and what is rounded. They stay examples:
+# "From the literature", not reviewed by an entomologist and not checked in the field. Each is sent with who made
+# it and where its values come from (the service requires both); its model_uuid is the one the service gives these
+# pests (uuid5 of "disease:<EPPO code>:<name>").
 # ---------------------------------------------------------------------------------------------
 
 EXAMPLE_SOURCE = dict(
@@ -1113,43 +1115,92 @@ EXAMPLE_SOURCE = dict(
     validation_note='An example for demonstration, not for advice.',
 )
 
+NOT_FOR_ADVICE = 'An example for demonstration, not for advice.'
+
 GDD_PESTS = [
     dict(name='Olive fruit fly', eppo_code='DACUOL', base_gdd=9,
-         description=('Bactrocera oleae. Degree-days above 9 °C counted from the first catch of the summer generation, '
-                      'about 380 degree-days per generation (typical values from the literature).'),
-         gdd_points=[(0, 100, 'Eggs laid in receptive fruit'), (100, 250, 'Larvae feeding inside the fruit'),
-                     (250, 380, 'Pupae; next generation emerges at about 380'),
+         description=('Bactrocera oleae. Degree-days above 9 °C counted from the first eggs laid in the summer fruit '
+                      '(the first catch of the summer generation in traps comes a little earlier); about 380 '
+                      'degree-days from egg to adult (Petacchi et al. 2015).'),
+         citation=('Petacchi R., Marchi S., Federici S., Ragaglini G. (2015). Large-scale simulation of '
+                   'temperature-dependent phenology in wintering populations of Bactrocera oleae (Rossi). Journal of '
+                   'Applied Entomology 139: 496-509. https://doi.org/10.1111/jen.12189; base temperature 8.99 °C as '
+                   'given by Caselli A., Petacchi R. (2021). Insects 12: 802. https://doi.org/10.3390/insects12090802'),
+         validation_status='literature',
+         validation_note=('Checked 14 December 2026: 379 degree-days above 8.99 °C from egg laying to adult. The '
+                          'later generations repeat the cycle and leave out the days before the females lay. '
+                          + NOT_FOR_ADVICE),
+         gdd_points=[(0, 380, 'First generation in the fruit: eggs, larvae, then pupae; adults emerge at about 380'),
                      (380, 760, 'Second generation, egg to adult'), (760, 1140, 'Third generation, egg to adult')]),
     dict(name='European grapevine moth', eppo_code='POLYBO', base_gdd=10,
-         description=('Lobesia botrana. Degree-days above 10 °C counted from 1 January '
-                      '(typical values from the literature).'),
-         gdd_points=[(0, 150, 'Overwintering pupae'), (150, 400, 'First flight (flower-cluster generation)'),
-                     (400, 800, 'First-generation larvae in the flower clusters'),
-                     (800, 1150, 'Second flight and egg laying on berries: main treatment window'),
-                     (1150, 1550, 'Second-generation larvae in the bunches'),
-                     (1550, 2000, 'Third flight and larvae in warm seasons')]),
+         description=('Lobesia botrana. Degree-days above 10 °C counted from 1 January (the Touzeau model, as given '
+                      'by Balduque-Gil et al. 2023).'),
+         citation=('Balduque-Gil J., Lacueva-Pérez F. J., Labata-Lezaun G., del-Hoyo-Alonso R., Ilarri S., et al. '
+                   '(2023). Big Data and Machine Learning to Improve European Grapevine Moth (Lobesia botrana) '
+                   'Predictions. Plants 12: 633. https://doi.org/10.3390/plants12030633 (Touzeau model, Table S3); '
+                   'Pavan F., Zandigiacomo P., Dalla Montà L. (2006). Influence of the grape-growing area on the '
+                   'phenology of Lobesia botrana second generation. Bulletin of Insectology 59(2): 105-109.'),
+         validation_status='literature',
+         validation_note=('Checked 14 December 2026: the stage limits are the Touzeau model\'s sums (125, 200, 370, '
+                          '500, 565, 820, 950); its authors find it not accurate enough in Aragón. In north-east '
+                          'Italy half of the second-flight catches came at 500-694 and of the third at 1031-1400 '
+                          'degree-days (Pavan et al.). ' + NOT_FOR_ADVICE),
+         gdd_points=[(0, 125, 'Overwintering pupae; the first moths fly before the flight peak at about 125'),
+                     (125, 200, 'First flight and egg laying on the flower clusters'),
+                     (200, 370, 'First-generation larvae in the flower clusters'),
+                     (370, 500, 'First-generation pupae'),
+                     (500, 565, 'Second flight and egg laying on the berries'),
+                     (565, 820, 'Second-generation larvae in the bunches'),
+                     (820, 950, 'Second-generation pupae'),
+                     (950, 1400, 'Third flight (from about 950) and third-generation larvae, in warm seasons')]),
     dict(name='Tomato leaf miner', eppo_code='GNORAB', base_gdd=8,
          description=('Tuta absoluta. Degree-days above 8 °C per generation: egg about 104, larva about 239, '
                       'pupa about 117 (Barrientos et al. 1998).'),
-         citation=('Degree-days per stage from Barrientos et al. (1998); OpenAgri Installer example data, '
-                   'not a reviewed model.'),
+         citation=('Barrientos R., Apablaza J., Norero A., Estay P. (1998). Threshold temperature and thermal '
+                   'constant for development of the South American tomato moth, Tuta absoluta (Lepidoptera: '
+                   'Gelechiidae). Ciencia e Investigación Agraria 25(3): 133-137. '
+                   'https://doi.org/10.7764/rcia.v25i3.659'),
+         validation_status='literature',
+         validation_note=('Checked 14 December 2026: egg 103.8, larva 238.5 and pupa 117.3 degree-days; lower '
+                          'threshold 8.14 °C from egg to adult (laboratory, Chile). The second and third generations '
+                          'repeat the cycle and leave out the days before the adults lay. ' + NOT_FOR_ADVICE),
          gdd_points=[(0, 104, 'Eggs'), (104, 343, 'Larvae mining leaves and fruit'),
                      (343, 460, 'Pupae; next generation emerges at about 460'),
                      (460, 920, 'Second generation'), (920, 1380, 'Third generation')]),
     dict(name='Codling moth', eppo_code='CARPPO', base_gdd=10,
-         description=('Cydia pomonella. Degree-days above 10 °C counted from 1 January '
-                      '(typical values from the literature).'),
-         gdd_points=[(0, 110, 'Overwintering larvae pupate'), (110, 250, 'First moth flight (set the biofix)'),
-                     (250, 450, 'First-generation egg hatch: main larvicide window'),
-                     (450, 700, 'First-generation larvae in the fruit'),
-                     (700, 1000, 'Second flight and second-generation egg hatch'),
-                     (1000, 1400, 'Second-generation larvae')]),
+         description=('Cydia pomonella. Degree-days above 10 °C counted from 1 January (Juszczak et al. 2012, after '
+                      'Brunner and Hoyt).'),
+         citation=('Juszczak R., Kuchar L., Leśny J., Olejnik J. (2012). Climate change impact on development rates '
+                   'of the codling moth (Cydia pomonella L.) in the Wielkopolska region, Poland. International '
+                   'Journal of Biometeorology 57: 31-44. https://doi.org/10.1007/s00484-012-0531-0 (Table 1, after '
+                   'Brunner and Hoyt).'),
+         validation_status='literature',
+         validation_note=('Checked 14 December 2026: 110, 250, 650 and 1200 degree-days above 10 °C from 1 January '
+                          'as in the source\'s Table 1. The source counts with a sine method and a 31.1 °C cut-off; '
+                          'this service averages the day\'s maximum and minimum, which gives fewer degree-days on '
+                          'cool spring days, so the stages come a little later. The end at 1400 only closes the last '
+                          'stage. ' + NOT_FOR_ADVICE),
+         gdd_points=[(0, 110, 'Overwintering generation; no moths caught yet'),
+                     (110, 250, 'First moth flight: first moths in pheromone traps at about 110'),
+                     (250, 650, 'First-generation larvae hatch (from about 250) and enter the fruit'),
+                     (650, 1200, 'Second flight and second-generation egg hatch'),
+                     (1200, 1400, 'Second-generation larvae in the fruit; nearly all hatched by about 1200')]),
     dict(name='Colorado potato beetle', eppo_code='LPTNDE', base_gdd=10,
-         description=('Leptinotarsa decemlineata. Degree-days above 10 °C counted from 1 January '
-                      '(typical values from the literature).'),
-         gdd_points=[(0, 185, 'Overwintered adults emerge and colonise the field'),
-                     (185, 260, 'Egg laying and first egg hatch'),
-                     (260, 420, 'Larvae: main damage and treatment window'),
+         description=('Leptinotarsa decemlineata. Degree-days above 10 °C counted from 1 January (EFSA 2020; '
+                      'Walgenbach and Wyman 1984).'),
+         citation=('EFSA Panel on Plant Health (2020). Pest categorisation of Leptinotarsa decemlineata. EFSA Journal '
+                   '18(12): 6359. https://doi.org/10.2903/j.efsa.2020.6359; Walgenbach J. F., Wyman J. A. (1984). '
+                   'Colorado potato beetle (Coleoptera: Chrysomelidae) development in relation to temperature in '
+                   'Wisconsin. Annals of the Entomological Society of America 77: 604-609. '
+                   'https://doi.org/10.1093/aesa/77.5.604'),
+         validation_status='literature',
+         validation_note=('Checked 14 December 2026: adults emerge at 60-90 degree-days, then 51-70 for feeding, '
+                          'mating and egg laying, and about 300 from egg to adult (EFSA); egg 67, larva 224, pupa 86 '
+                          'degree-days above 11 °C (Walgenbach and Wyman). The stage limits are rounded from these. '
+                          + NOT_FOR_ADVICE),
+         gdd_points=[(0, 150, 'Overwintered adults emerge (from about 60-90) and feed'),
+                     (150, 260, 'Egg laying and first egg hatch'),
+                     (260, 420, 'Larvae: main feeding damage'),
                      (420, 600, 'Pupation in the soil; summer adults emerge')]),
 ]
 
