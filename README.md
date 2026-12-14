@@ -67,9 +67,12 @@ annual revenue; larger companies and government bodies need a paid Docker subscr
 **Where it has been tested.** On Linux: Kubuntu 24.04.5 LTS (x86_64, Linux 6.8), the full installation in
 localhost mode (6 December 2026) and the installer with its checks, including the failure cases (9 December
 2026, with Docker Engine 29.10.1, Docker Compose 5.8.1 and Python 3.12.3). It should work the same on other
-current Linux systems of that kind (Ubuntu, Debian, Fedora and their relatives). The installer and checks are
-also written for macOS and Windows, but neither has been tested yet. The domain mode with certificates has been
-checked as configuration only, not yet on a live domain.
+current Linux systems of that kind (Ubuntu, Debian, Fedora and their relatives). On Windows 11 (x86_64): the
+full installation in localhost mode with all services (14 December 2026, with Docker Desktop 4.102.0, Docker
+Engine 29.10.1, Docker Compose 5.8.1 and Python 3.12.10, all installed with `winget` as described above),
+including the installer's offer to start Docker Desktop. The installer and checks are also written for macOS, but
+it hasn't been tested there yet. The domain mode with certificates has been checked as configuration only, not yet
+on a live domain.
 
 ## Install
 
