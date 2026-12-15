@@ -71,10 +71,13 @@ annual revenue; larger companies and government bodies need a paid Docker subscr
 | Kubuntu 24.04.5 LTS (x86_64, Linux 6.8) | The full installation in localhost mode | 6 December 2026 | Docker Engine 29.10.1, Docker Compose 5.8.1, Python 3.12.3 |
 | Kubuntu 24.04.5 LTS (x86_64, Linux 6.8) | The installer and its checks, including the failure cases | 9 December 2026 | Docker Engine 29.10.1, Docker Compose 5.8.1, Python 3.12.3 |
 | Windows 11 26H2 (x86_64) | The full installation in localhost mode with all services, including the installer's offer to start Docker Desktop; Docker Desktop, Python and git installed with `winget` as described above | 14 December 2026 | Docker Desktop 4.102.0, Docker Engine 29.10.1, Docker Compose 5.8.1, Python 3.12.10 |
-| macOS | Not yet tested; the installer and its checks are written for it | | |
+| macOS 27.2.1 (arm64, Apple silicon) | The full installation in localhost mode with all services | 11 December 2026 | Docker Desktop 4.51.0, Docker Engine 28.5.2, Docker Compose 2.40.3, Python 3.9.10 |
 
 Other current Linux systems of that kind (Ubuntu, Debian, Fedora and their relatives) should work the same. The
-domain mode with certificates has been checked as configuration only, not yet on a live domain.
+images are published for both x86_64 and arm64, so Apple silicon and a 64-bit Raspberry Pi run them without
+emulation. The macOS run above used the oldest Python and Docker of the three machines, which is why its versions
+are the lowest ones seen to work. The domain mode with certificates has been checked as configuration only, not
+yet on a live domain.
 
 ## Install
 
